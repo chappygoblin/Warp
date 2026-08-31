@@ -13,13 +13,14 @@
 
 export const twitchSelectors = {
   // The little floating "chest" bonus button that appears every ~15 min.
+  // NOTE: keep these SPECIFIC to the claim chest. Do NOT add broad catch-alls
+  // like `community-points-summary button:not([disabled])` — that matches the
+  // always-present points-balance button and the injector click-loops on it.
   claimBonusButton: [
-    'button[aria-label*="Claim" i]',
+    'button[aria-label*="Claim Bonus" i]',
     'button.claimable-bonus__button',
+    '.claimable-bonus__button',
     '.claimable-bonus__icon',
-    '[data-test-selector="community-points-summary"] button.tw-button--success',
-    '[data-test-selector="community-points-summary"] button[aria-label*="Claim" i]',
-    'div[data-test-selector="community-points-summary"] button:not([disabled])',
   ],
 
   // The interactive "collect" / community-moments overlay that pops mid-stream.

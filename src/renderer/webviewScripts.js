@@ -93,14 +93,22 @@ export function pointsScript(enabled) {
   }
   function tryClaim(){
     if (!S.enabled) return;
+    // Cooldown so an observer that fires on our own click can't loop.
+    if (Date.now() - S.lastClaim < 8000) { readBalance(); return; }
     var el = pick(SEL.claim) || pick(SEL.moment);
     if (el){
       var btn = el.closest('button') || el;
-      try {
-        btn.click();
-        S.claimed++;
-        S.lastClaim = Date.now();
-      } catch(e){}
+      // Never click a plain link or the points-balance toggle.
+      var lbl = (btn.getAttribute && (btn.getAttribute('aria-label') || '')) || '';
+      var isLink = btn.tagName === 'A' || (btn.closest && btn.closest('a'));
+      var looksBalance = /points|balance|reward/i.test(lbl) && !/claim/i.test(lbl);
+      if (!isLink && !looksBalance){
+        try {
+          btn.click();
+          S.claimed++;
+          S.lastClaim = Date.now();
+        } catch(e){}
+      }
     }
     readBalance();
   }

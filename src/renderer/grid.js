@@ -193,14 +193,10 @@ export function createGrid(rootEl) {
       } catch (_) {}
     });
     webview.addEventListener('did-navigate', () => {
-      // A full navigation drops any inserted CSS; forget the stale handle.
+      // A full navigation drops inserted CSS and detaches the page context.
+      // Mark not-ready; the dom-ready handler below re-injects everything.
       rec.chatCssHandle = null;
-      // Re-inject after full navigations (SPA route changes keep the observers).
-      const tile = store.findTile(t.id);
-      if (rec.ready) {
-        applyMute(rec, tile ? tile.muted : false, true);
-        if (t.platform === 'twitch') injectPoints(rec);
-      }
+      rec.ready = false;
     });
     webview.addEventListener('did-fail-load', (e) => {
       // -3 == ABORTED (in-page nav / user stop); ignore. Ignore subframe fails.
