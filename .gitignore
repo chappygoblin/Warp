@@ -6,4 +6,7 @@ logs/
 .DS_Store
 # electron-store data if ever placed in repo
 config.json
+multistream.json
 .env
+# local scratch
+scratch_*.txt

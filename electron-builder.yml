@@ -1,0 +1,42 @@
+appId: com.crb.multistream
+productName: MultiStream
+copyright: Copyright © 2026
+
+directories:
+  output: dist
+  buildResources: assets
+
+files:
+  - src/**/*
+  - package.json
+  - "!**/*.map"
+  - "!docs/**"
+
+# No secrets are bundled. electron-store data lives in %APPDATA%, never in the package.
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  # Provide assets/icon.ico to override the default Electron icon.
+  # icon: assets/icon.ico
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MultiStream
+
+portable:
+  artifactName: ${productName}-${version}-portable.exe
+
+# Speeds up local builds; flip to a real signer for distribution.
+forceCodeSigning: false

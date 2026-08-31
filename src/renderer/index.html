@@ -2,14 +2,15 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; frame-src https:; child-src https:"
+    />
     <title>MultiStream</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div id="app">
-      <p class="placeholder">MultiStream skeleton. Coding agent builds the UI here per docs/BUILD_SPEC.md.</p>
-    </div>
+    <div id="app"></div>
     <script type="module" src="renderer.js"></script>
   </body>
 </html>
