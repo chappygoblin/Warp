@@ -20,6 +20,9 @@ export function createGrid(rootEl) {
 
   window.api.settings.get().then((s) => {
     settings = s.settings;
+    // Re-evaluate channel-point injection now that we know the real toggles
+    // (before this resolves we default to disabled).
+    for (const rec of tilesById.values()) if (rec.platform === 'twitch') injectPoints(rec);
   });
 
   // Poll injected point counters into state.
@@ -71,6 +74,7 @@ export function createGrid(rootEl) {
       rec.el.classList.toggle('muted', !!t.muted);
       applyMute(rec, t.muted);
       if (isFocus) ensureZoomChat(rec);
+      else clearZoomChat(rec);
     }
   }
 
@@ -125,12 +129,38 @@ export function createGrid(rootEl) {
     overlay.className = 'mute-overlay';
     overlay.innerHTML = MUTE_SVG;
 
+    const errBox = document.createElement('div');
+    errBox.className = 'tile-error hidden';
+    errBox.innerHTML = `<div class="tile-error-msg"></div><button class="tile-retry">Retry</button>`;
+    errBox.querySelector('.tile-retry').addEventListener('click', (e) => {
+      e.stopPropagation();
+      rec.failed = false;
+      errBox.classList.add('hidden');
+      try {
+        rec.webview.stop();
+      } catch (_) {}
+      try {
+        rec.webview.loadURL(tileUrl(t));
+      } catch (_) {
+        rec.webview.reload();
+      }
+    });
+
     stage.appendChild(webview);
     stage.appendChild(overlay);
+    stage.appendChild(errBox);
     el.appendChild(chrome);
     el.appendChild(stage);
 
-    const rec = { el, webview, ready: false, platform: t.platform, channel: t.channel, chatCssKey: null };
+    const rec = {
+      el,
+      webview,
+      ready: false,
+      platform: t.platform,
+      channel: t.channel,
+      chatCssHandle: null, // key returned by webview.insertCSS(), for later removal
+      failed: false,
+    };
     tilesById.set(t.id, rec);
 
     chrome.querySelector('.t-close').addEventListener('click', (e) => {
@@ -153,6 +183,8 @@ export function createGrid(rootEl) {
 
     webview.addEventListener('dom-ready', () => {
       rec.ready = true;
+      rec.failed = false;
+      errBox.classList.add('hidden');
       const tile = store.findTile(t.id);
       applyMute(rec, tile ? tile.muted : false, true);
       if (t.platform === 'twitch') injectPoints(rec);
@@ -161,6 +193,8 @@ export function createGrid(rootEl) {
       } catch (_) {}
     });
     webview.addEventListener('did-navigate', () => {
+      // A full navigation drops any inserted CSS; forget the stale handle.
+      rec.chatCssHandle = null;
       // Re-inject after full navigations (SPA route changes keep the observers).
       const tile = store.findTile(t.id);
       if (rec.ready) {
@@ -168,8 +202,24 @@ export function createGrid(rootEl) {
         if (t.platform === 'twitch') injectPoints(rec);
       }
     });
+    webview.addEventListener('did-fail-load', (e) => {
+      // -3 == ABORTED (in-page nav / user stop); ignore. Ignore subframe fails.
+      if (e.errorCode === -3 || e.isMainFrame === false) return;
+      rec.failed = true;
+      rec.ready = false;
+      const msg = errBox.querySelector('.tile-error-msg');
+      msg.textContent = `Failed to load (${e.errorCode}${e.errorDescription ? ' ' + e.errorDescription : ''}).`;
+      errBox.classList.remove('hidden');
+    });
+    webview.addEventListener('crashed', () => {
+      rec.failed = true;
+      rec.ready = false;
+      errBox.querySelector('.tile-error-msg').textContent = 'The tile renderer crashed.';
+      errBox.classList.remove('hidden');
+    });
     webview.addEventListener('destroyed', () => {
       rec.ready = false;
+      rec.chatCssHandle = null;
     });
 
     return rec;
@@ -217,7 +267,9 @@ export function createGrid(rootEl) {
   }
 
   function channelPointsEnabled(channel) {
-    if (!settings) return true;
+    // Until settings resolve, stay OFF so the injector never runs against the
+    // user's wishes; grid re-injects once settings arrive.
+    if (!settings) return false;
     if (!settings.channelPointsGlobal) return false;
     const per = settings.channelPointsPerChannel || {};
     return per[channel] !== false;
@@ -225,14 +277,24 @@ export function createGrid(rootEl) {
 
   function ensureZoomChat(rec) {
     const css = zoomChatCss(rec.platform);
-    if (!css || !rec.ready || rec.chatCssKey === rec.platform) return;
+    if (!css || !rec.ready || rec.chatCssHandle || rec._chatCssPending) return;
+    rec._chatCssPending = true;
     rec.webview
       .insertCSS(css)
       .then((key) => {
-        rec.chatCssKey = rec.platform;
-        rec._chatCssHandle = key;
+        rec.chatCssHandle = key;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        rec._chatCssPending = false;
+      });
+  }
+
+  function clearZoomChat(rec) {
+    if (!rec.chatCssHandle || !rec.ready) return;
+    const handle = rec.chatCssHandle;
+    rec.chatCssHandle = null;
+    rec.webview.removeInsertedCSS(handle).catch(() => {});
   }
 
   function pollPoints() {

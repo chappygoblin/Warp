@@ -42,7 +42,13 @@ export function createSettings(rootEl) {
         <div class="row">
           <div>
             <strong>Twitch</strong>
-            <div class="muted">${auth.twitch ? 'Connected as ' + esc(auth.twitch.displayName || auth.twitch.login) : 'Not connected'}</div>
+            <div class="muted">${
+              auth.twitch
+                ? auth.twitch.expired
+                  ? '<span class="err">Session expired — click Re-authenticate</span>'
+                  : 'Connected as ' + esc(auth.twitch.displayName || auth.twitch.login)
+                : 'Not connected'
+            }</div>
           </div>
           <div class="btns">
             <button id="tw-login">${auth.twitch ? 'Re-authenticate' : 'Connect Twitch'}</button>

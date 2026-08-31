@@ -125,12 +125,21 @@ async function boot() {
 }
 
 function hydrateAuth(st) {
+  const prev = store.get().auth;
   store.set({
     auth: {
       twitch: st.twitch || null,
       google: st.google || null,
     },
   });
+  if (st.twitch && st.twitch.expired) {
+    store.set({ status: 'Twitch session expired — re-authenticate in Settings' });
+  }
+  // If a connection dropped/expired while Settings is open, repaint it.
+  const changed =
+    JSON.stringify(prev.twitch) !== JSON.stringify(st.twitch || null) ||
+    JSON.stringify(prev.google) !== JSON.stringify(st.google || null);
+  if (changed) window.dispatchEvent(new CustomEvent('ms:settings-repaint'));
 }
 
 // ---- channel-points acknowledgement (one-time) ------------------

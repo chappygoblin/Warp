@@ -21,8 +21,13 @@ export function muteScript(muted, platform) {
       var vids = document.querySelectorAll('video');
       for (var i=0;i<vids.length;i++){
         var v = vids[i];
-        if (C.muted){ v.muted = true; if (v.volume>0){ C._vol = v.volume; v.volume = 0; } }
-        else { v.muted = false; if (typeof C._vol === 'number' && v.volume === 0) v.volume = C._vol; }
+        if (C.muted){
+          v.muted = true;
+          if (v.volume > 0){ v.__msPrevVol = v.volume; v.volume = 0; }
+        } else {
+          v.muted = false;
+          if (typeof v.__msPrevVol === 'number' && v.volume === 0){ v.volume = v.__msPrevVol; }
+        }
       }
       // Best-effort click of the site's mute button so its own UI matches.
       if (PLATFORM === 'twitch'){
@@ -40,7 +45,10 @@ export function muteScript(muted, platform) {
   }
   apply();
   if (!C.obs){
-    C.obs = new MutationObserver(function(){ apply(); });
+    C.obs = new MutationObserver(function(){
+      clearTimeout(C._deb);
+      C._deb = setTimeout(apply, 1000); // debounce DOM churn
+    });
     try { C.obs.observe(document.documentElement, {childList:true, subtree:true}); } catch(e){}
   }
   if (!C.iv){ C.iv = setInterval(apply, 4000); }
@@ -104,7 +112,11 @@ export function pointsScript(enabled) {
   loop();
   try {
     var target = pick(SEL.root) || document.body;
-    S.obs = new MutationObserver(function(){ if (S.enabled) tryClaim(); });
+    S.obs = new MutationObserver(function(){
+      if (!S.enabled) return;
+      clearTimeout(S._deb);
+      S._deb = setTimeout(tryClaim, 1000); // debounce DOM churn
+    });
     S.obs.observe(target, { childList: true, subtree: true });
   } catch(e){}
   return S.claimed;

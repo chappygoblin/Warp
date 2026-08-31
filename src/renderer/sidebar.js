@@ -26,8 +26,8 @@ export function createSidebar(rootEl) {
       <div class="side-flags">
         ${state.liveStale.twitch ? '<span class="stale">Twitch stale</span>' : ''}
         ${state.liveStale.youtube ? '<span class="stale">YouTube stale</span>' : ''}
-        ${state.lastError.twitch ? `<span class="err" title="${esc(state.lastError.twitch)}">Twitch error</span>` : ''}
-        ${state.lastError.youtube ? `<span class="err" title="${esc(state.lastError.youtube)}">YouTube error</span>` : ''}
+        ${state.lastError.twitch ? `<span class="err" title="${esc(state.lastError.twitch)}">${errLabel('Twitch', state.lastError.twitch)}</span>` : ''}
+        ${state.lastError.youtube ? `<span class="err" title="${esc(state.lastError.youtube)}">${errLabel('YouTube', state.lastError.youtube)}</span>` : ''}
       </div>`;
 
     if (!live.length) {
@@ -113,6 +113,10 @@ export function createSidebar(rootEl) {
   }
 }
 
+function errLabel(platform, err) {
+  if (err === 'token-expired') return `${platform}: sign in again (Settings)`;
+  return `${platform} error`;
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',

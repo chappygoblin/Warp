@@ -12,6 +12,12 @@ let youtubeTimer = null;
 let twitchBackoff = 1;
 let youtubeBackoff = 1;
 
+// In-flight coalescing: a manual trigger joins the running poll instead of
+// starting a second parallel sweep.
+let twitchInFlight = null;
+let youtubeInFlight = null;
+let subsInFlight = null;
+
 function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
@@ -22,11 +28,22 @@ async function validGoogleAccessToken() {
   if (!tok) return null;
   if (tok.accessToken && tok.expiresAt && Date.now() < tok.expiresAt - 60000) return tok.accessToken;
   const creds = store.get('credentials');
-  const refreshed = await googleAuth.refreshAccessToken({
-    clientId: creds.googleClientId,
-    clientSecret: creds.googleClientSecret,
-    refreshToken: tok.refreshToken,
-  });
+  let refreshed;
+  try {
+    refreshed = await googleAuth.refreshAccessToken({
+      clientId: creds.googleClientId,
+      clientSecret: creds.googleClientSecret,
+      refreshToken: tok.refreshToken,
+    });
+  } catch (e) {
+    // Refresh token is dead / revoked / creds changed. Drop the session so the
+    // UI shows "disconnected" and prompts a fresh sign-in instead of a zombie
+    // "Connected" state that never works.
+    log.warn('Google token refresh failed — clearing session:', e.status || e.message);
+    store.set('tokens.google', null);
+    send('auth:changed', publicAuthState());
+    return null;
+  }
   const merged = { ...tok, ...refreshed };
   store.set('tokens.google', merged);
   send('auth:changed', publicAuthState());
@@ -37,19 +54,35 @@ function publicAuthState() {
   const t = store.get('tokens.twitch');
   const g = store.get('tokens.google');
   return {
-    twitch: t ? { login: t.login, displayName: t.displayName, userId: t.userId } : null,
+    twitch: t
+      ? {
+          login: t.login,
+          displayName: t.displayName,
+          userId: t.userId,
+          expired: !!(t.expiresAt !== undefined && t.expiresAt !== null && Date.now() > t.expiresAt),
+        }
+      : null,
     google: g ? { channelTitle: g.channelTitle } : null,
   };
 }
 
 // --- Twitch loop --------------------------------------------------------
-async function pollTwitchOnce() {
+function pollTwitchOnce() {
+  if (twitchInFlight) return twitchInFlight; // coalesce
+  twitchInFlight = _pollTwitchOnce().finally(() => {
+    twitchInFlight = null;
+  });
+  return twitchInFlight;
+}
+
+async function _pollTwitchOnce() {
   const tok = store.get('tokens.twitch');
   const clientId = store.get('credentials.twitchClientId');
   if (!tok || !clientId) return;
   try {
-    if (tok.expiresAt && Date.now() > tok.expiresAt) {
+    if (tok.expiresAt !== undefined && tok.expiresAt !== null && Date.now() > tok.expiresAt) {
       send('live:twitch', { error: 'token-expired', items: store.get('cache.twitchLive') || [], stale: true });
+      send('auth:changed', publicAuthState());
       return;
     }
     const items = await twitchLive.fetchFollowedLive(tok, clientId);
@@ -57,6 +90,20 @@ async function pollTwitchOnce() {
     twitchBackoff = 1;
     send('live:twitch', { items, stale: false, at: Date.now() });
   } catch (e) {
+    // 401 => token was revoked / invalidated. Mark it expired and ask for re-auth
+    // rather than surfacing a generic error.
+    if (e.status === 401) {
+      log.warn('Twitch token rejected (401) — marking expired, re-auth needed');
+      const tk = store.get('tokens.twitch');
+      if (tk) store.set('tokens.twitch', { ...tk, expiresAt: 0 });
+      send('live:twitch', {
+        error: 'token-expired',
+        items: store.get('cache.twitchLive') || [],
+        stale: true,
+      });
+      send('auth:changed', publicAuthState());
+      return;
+    }
     twitchBackoff = Math.min(twitchBackoff * 2, 8);
     log.warn('Twitch poll failed:', e.status || e.message, '- backoff x' + twitchBackoff);
     send('live:twitch', {
@@ -77,7 +124,15 @@ function scheduleTwitch() {
 }
 
 // --- YouTube loop --------------------------------------------------------
-async function ensureSubs(force = false) {
+function ensureSubs(force = false) {
+  if (subsInFlight) return subsInFlight; // coalesce
+  subsInFlight = _ensureSubs(force).finally(() => {
+    subsInFlight = null;
+  });
+  return subsInFlight;
+}
+
+async function _ensureSubs(force) {
   const cache = store.get('cache.youtubeSubs');
   if (!force && youtubeLive.subsAreFresh(cache)) return cache;
   const accessToken = await validGoogleAccessToken();
@@ -88,15 +143,27 @@ async function ensureSubs(force = false) {
   return fresh;
 }
 
-async function pollYouTubeOnce() {
+function pollYouTubeOnce() {
+  if (youtubeInFlight) return youtubeInFlight; // coalesce
+  youtubeInFlight = _pollYouTubeOnce().finally(() => {
+    youtubeInFlight = null;
+  });
+  return youtubeInFlight;
+}
+
+async function _pollYouTubeOnce() {
   const gTok = store.get('tokens.google');
   if (!gTok) return;
   const settings = getSettings();
   try {
     const subs = await ensureSubs(false);
+    if (!store.get('tokens.google')) return; // refresh failed mid-way, session cleared
     if (!subs || !subs.items.length) return;
     let accessToken = null;
-    if (settings.youtubeSearchFallback) accessToken = await validGoogleAccessToken();
+    if (settings.youtubeSearchFallback) {
+      accessToken = await validGoogleAccessToken();
+      if (!accessToken) return; // session gone; skip this sweep
+    }
 
     const { map, live, quotaUsed } = await youtubeLive.sweepLive({
       channels: subs.items,
@@ -160,19 +227,25 @@ function stop() {
 }
 
 async function forcePoll(which) {
+  const jobs = [];
   if (which === 'twitch' || !which) {
-    twitchBackoff = 1;
-    await pollTwitchOnce();
-    scheduleTwitch();
+    if (!twitchInFlight) twitchBackoff = 1;
+    jobs.push(pollTwitchOnce().then(scheduleTwitch));
   }
   if (which === 'youtube' || !which) {
-    youtubeBackoff = 1;
-    await pollYouTubeOnce();
-    scheduleYouTube();
+    if (!youtubeInFlight) youtubeBackoff = 1;
+    jobs.push(pollYouTubeOnce().then(scheduleYouTube));
   }
+  await Promise.all(jobs);
 }
 
 async function refreshSubscriptions() {
+  // Wait out any in-flight subs fetch, then force a real refresh.
+  if (subsInFlight) {
+    try {
+      await subsInFlight;
+    } catch (_) {}
+  }
   const subs = await ensureSubs(true);
   await pollYouTubeOnce();
   return { count: subs.items.length, fetchedAt: subs.fetchedAt, items: subs.items };
