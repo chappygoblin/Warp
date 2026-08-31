@@ -47,6 +47,7 @@ async function authorize(clientId) {
   closeServer();
 
   const state = Math.random().toString(36).slice(2);
+  let child = null;
   const tokenPromise = new Promise((resolve, reject) => {
     let done = false;
     const finish = (fn, arg) => {
@@ -110,7 +111,7 @@ async function authorize(clientId) {
     authUrl.searchParams.set('state', state);
     authUrl.searchParams.set('force_verify', 'true');
 
-    const child = new BrowserWindow({
+    child = new BrowserWindow({
       width: 520,
       height: 760,
       title: 'Sign in to Twitch',
@@ -134,10 +135,15 @@ async function authorize(clientId) {
     child.on('closed', () => {
       finish(reject, new Error('Twitch sign-in window closed before completing.'));
     });
-
-    // When we resolve/reject, tidy up the window.
-    tokenPromiseCleanup(tokenPromise, child);
   });
+
+  // When the flow settles (resolve or reject), tidy up the sign-in window.
+  const shutChild = () => {
+    try {
+      if (child && !child.isDestroyed()) child.close();
+    } catch (_) {}
+  };
+  tokenPromise.then(shutChild, shutChild);
 
   let tok;
   try {
@@ -162,15 +168,6 @@ async function authorize(clientId) {
     login: u.login || null,
     displayName: u.display_name || u.login || 'Twitch user',
   };
-}
-
-function tokenPromiseCleanup(p, child) {
-  const shut = () => {
-    try {
-      if (child && !child.isDestroyed()) child.close();
-    } catch (_) {}
-  };
-  p.then(shut, shut);
 }
 
 // Validate a stored token is still good (and get fresh identity).
