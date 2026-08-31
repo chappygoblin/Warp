@@ -11,7 +11,11 @@ const path = require('path');
 const log = require('./logger');
 const { RENDERER_PORT } = require('../shared/constants');
 
-const ROOT = path.normalize(path.join(__dirname, '..', 'renderer'));
+// Web root is src/ so that renderer modules can import ../shared/*.js over HTTP.
+// Only these top-level subtrees are actually served.
+const ROOT = path.normalize(path.join(__dirname, '..'));
+const ALLOWED_DIRS = new Set(['renderer', 'shared']);
+const INDEX = '/renderer/index.html';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -49,9 +53,20 @@ function start() {
         res.end();
         return;
       }
-      if (rel === '/' || rel === '') rel = '/index.html';
+      if (rel.includes('\0')) {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      if (rel === '/' || rel === '') rel = INDEX;
       const full = path.normalize(path.join(ROOT, rel));
-      if (full !== ROOT && !full.startsWith(ROOT + path.sep)) {
+      const relToRoot = path.relative(ROOT, full);
+      const seg0 = relToRoot.split(path.sep)[0];
+      if (
+        relToRoot.startsWith('..') ||
+        path.isAbsolute(relToRoot) ||
+        !ALLOWED_DIRS.has(seg0)
+      ) {
         res.writeHead(403);
         res.end('forbidden');
         return;

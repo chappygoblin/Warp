@@ -117,7 +117,7 @@ function createWindow() {
   });
 
   if (b.maximized) mainWindow.maximize();
-  mainWindow.loadURL(`${RENDERER_ORIGIN}/index.html`);
+  mainWindow.loadURL(`${RENDERER_ORIGIN}/renderer/index.html`);
 
   // Surface renderer console warnings/errors into the rotating log file.
   mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
