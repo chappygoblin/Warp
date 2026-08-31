@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+*.log
+logs/
+.DS_Store
+# electron-store data if ever placed in repo
+config.json
+.env

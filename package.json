@@ -1,0 +1,22 @@
+{
+  "name": "multistream",
+  "productName": "MultiStream",
+  "version": "0.1.0",
+  "description": "Watch many Twitch + YouTube live streams at once, with auto channel-point collection, per-tile mute, and zoom focus mode.",
+  "main": "src/main/index.js",
+  "author": "cody.r.browning@gmail.com",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "pack": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0"
+  }
+}
