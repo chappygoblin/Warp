@@ -231,9 +231,25 @@ export function createSettings(rootEl) {
       );
     });
 
+    // Connect implies Save: persist whatever is currently typed in the
+    // credential fields before kicking off an OAuth flow.
+    const persistCredsFromInputs = async () => {
+      data.credentials = await window.api.settings.setCredentials({
+        twitchClientId: $('#c-tw-id').value,
+        googleClientId: $('#c-gg-id').value,
+        googleClientSecret: $('#c-gg-secret').value,
+      });
+      return data.credentials;
+    };
+
     $('#tw-login').addEventListener(
       'click',
       busy(async () => {
+        const creds = await persistCredsFromInputs();
+        if (!creds.twitchClientId) {
+          alert('Enter your Twitch Client ID above first (see docs/SETUP.md).');
+          return;
+        }
         const st = await window.api.auth.twitchLogin();
         applyAuth(st);
       }),
@@ -241,6 +257,13 @@ export function createSettings(rootEl) {
     $('#gg-login').addEventListener(
       'click',
       busy(async () => {
+        const creds = await persistCredsFromInputs();
+        if (!creds.googleClientId || !creds.googleClientSecret) {
+          alert(
+            'Enter your Google OAuth Client ID and Client Secret above first (see docs/SETUP.md).',
+          );
+          return;
+        }
         const st = await window.api.auth.googleLogin();
         applyAuth(st);
       }),
@@ -257,11 +280,7 @@ export function createSettings(rootEl) {
     $('#save-creds').addEventListener(
       'click',
       busy(async () => {
-        data.credentials = await window.api.settings.setCredentials({
-          twitchClientId: $('#c-tw-id').value,
-          googleClientId: $('#c-gg-id').value,
-          googleClientSecret: $('#c-gg-secret').value,
-        });
+        await persistCredsFromInputs();
         store.set({ status: 'Credentials saved' });
       }),
     );
