@@ -143,3 +143,123 @@ severe, but several are worth one coding round-trip before hands-on testing.
 - Basic drag-reorder (swap on drop), best-effort DOM-parsed points balance.
 - `console-message` uses the Electron 33 positional signature (correct for the
   pinned major; do not upgrade).
+
+---
+
+## 2026-08-30 — Pass 2
+
+RESULT: PASS
+
+Reviewed commit `88f7b15` (diff vs `aa630ef`): 8 files, +293/-30. All eight
+targeted fixes from pass 1 (blocking 1-2, should-fix 3-5, nice-to-have 6-8) are
+implemented correctly and completely. `node --check` clean on all changed files;
+`electron .` boots clean (electron 33.4.11), window stays up 20s, no main or
+renderer errors in `main.log`. Quick re-check of §6 items 1-10 and §4 security:
+no regressions — the diff touches only poller coalescing, auth-failure surfacing,
+zoom-CSS teardown, the points-injector default, observer debouncing, per-video
+volume restore, and a new tile load-failure UI. No new IPC channels; preload
+surface, webview hardening and navigation validation unchanged.
+
+### Fix verification
+
+1. **Zoom chat CSS teardown (`grid.js`) — CORRECT.** `insertCSS()` key is kept on
+   `rec.chatCssHandle`; new `clearZoomChat()` calls `removeInsertedCSS(handle)`
+   and is invoked from `applyLayout()` for every non-focus tile, so it fires on
+   zoom-out (all tiles become non-focus) and on focus quick-switch (old focus
+   becomes non-focus). `did-navigate` and `destroyed` null the handle so a stale
+   key is never removed against a reloaded/dead webview; `clearZoomChat` also
+   guards `!rec.ready`. `_chatCssPending` prevents a double-insert across a
+   mid-insert re-render. Old `chatCssKey` field fully removed (no dangling refs).
+
+2. **Poller in-flight coalescing (`poller.js`) — CORRECT.** `twitchInFlight` /
+   `youtubeInFlight` / `subsInFlight` hold the running promise; `pollTwitchOnce`
+   / `pollYouTubeOnce` / `ensureSubs` return it if set, else start the real
+   `_*` impl and clear the handle in `.finally()`. `forcePoll()` now pushes
+   `pollX().then(scheduleX)` into a `Promise.all` — a manual "↻ Live" mid-sweep
+   joins the active run instead of starting a second concurrency-6 fan-out;
+   backoff is only reset when nothing is already running. `refreshSubscriptions()`
+   awaits any in-flight `subsInFlight` first, then `ensureSubs(true)` — and
+   because the promise's own `.finally` (registered first) nulls `subsInFlight`
+   before the awaiter resumes, the forced refetch genuinely runs. No path starts
+   a parallel sweep.
+
+3. **Google refresh failure (`poller.js` + `renderer.js`) — CORRECT.**
+   `validGoogleAccessToken()` try/catches `refreshAccessToken()`; on failure it
+   clears `tokens.google`, emits `auth:changed`, returns `null`.
+   `_pollYouTubeOnce()` re-checks `tokens.google` after `ensureSubs` and bails,
+   and skips the sweep if the fallback token fetch returns null.
+   `hydrateAuth()` JSON-compares prev vs next auth shape and dispatches
+   `ms:settings-repaint` on change, so an open Settings screen flips to
+   "Not connected" immediately.
+
+4. **Twitch 401 → re-auth prompt (`poller.js` + settings/sidebar/renderer) —
+   CORRECT.** `_pollTwitchOnce()` catch special-cases `e.status === 401`: sets
+   the stored token `expiresAt = 0`, sends `live:twitch {error:'token-expired'}`
+   + `auth:changed`, returns without backoff churn. `withBackoff` does not retry
+   401 (not in its retriable set) so the status propagates intact.
+   `publicAuthState().twitch.expired` is derived from `expiresAt`. Surfaced as
+   red "Session expired — click Re-authenticate" in Settings, "Twitch: sign in
+   again (Settings)" in the sidebar flag (`errLabel`, matches the exact
+   `'token-expired'` string), and a status-bar line. `.err` CSS class added.
+
+5. **Points injector default-off + re-inject (`grid.js`) — CORRECT.**
+   `channelPointsEnabled()` returns `false` while `settings` is null (was
+   `true`). The `settings.get()` resolution handler re-runs `injectPoints()` for
+   every Twitch tile. No double-inject: `pointsScript` is idempotent — if
+   `window.__ms_points` exists it only updates `.enabled` and returns, so no
+   second claim loop or observer is created. Tiles whose `dom-ready` fires after
+   settings load inject once with the correct state; earlier tiles get corrected.
+
+6. **Debounced observers (`webviewScripts.js`) — CORRECT (with a caveat, see
+   defect 3).** Both `muteScript` and `pointsScript` observer callbacks now
+   `clearTimeout` + `setTimeout(fn, 1000)`; the 4 s mute interval and 20-40 s
+   claim loop are unchanged backstops.
+
+7. **Per-video volume restore (`webviewScripts.js`) — CORRECT.** Shared
+   `C._vol` scalar replaced by per-element `video.__msPrevVol`, captured only
+   when that specific element is muted from a non-zero volume and restored only
+   to that element. Volume-already-zero case correctly leaves it alone.
+
+8. **Tile load-failure UI (`grid.js` + `styles.css`) — CORRECT.** Hidden
+   `.tile-error` box (z-index 4, covers the stage but not the chrome bar, so
+   mute/zoom/close stay live) with a Retry button that `stop()`s then
+   `loadURL(tileUrl)` (→ `reload()` fallback). `did-fail-load` ignores
+   `errorCode === -3` (ABORTED) and `isMainFrame === false` (subframe/ad
+   failures); `crashed` handled; `dom-ready` clears `rec.failed` and hides the
+   box. Failed tiles set `rec.ready = false` so `applyMute` / `injectPoints` /
+   `pollPoints` / zoom-CSS all correctly skip them until recovery.
+
+### Non-blocking observations (new, minor — carry forward, do not gate)
+
+1. `forcePoll()` chains `pollX().then(scheduleX)` while `start()` uses
+   `.finally(scheduleX)`. If `_pollTwitchOnce` / `_pollYouTubeOnce` ever reject
+   (today they can't — everything after the initial synchronous `store.get` /
+   `getSettings` is inside try/catch), `forcePoll`'s `.then` would skip the
+   reschedule and silently kill that source's periodic loop. Use `.finally` (or
+   `.then(fn, fn)`) consistently to remove the latent footgun.
+
+2. After a *full* webview navigation while a tile is zoomed, `did-navigate`
+   nulls `chatCssHandle` but `ensureZoomChat()` only re-runs from
+   `applyLayout()`, so the forced-chat CSS isn't re-applied until the next state
+   render tick. Self-heals within a second or two in practice (status/live
+   updates trigger renders). Cheap fix: call `ensureZoomChat(rec)` from the
+   `did-navigate` handler when the tile is the current focus.
+
+3. The debounced points `MutationObserver` uses a pure trailing debounce with no
+   max-wait: on a continuously-mutating stream DOM the 1 s timer is perpetually
+   reset and the observer-driven `tryClaim()` may never fire, leaving only the
+   20-40 s loop (which is the spec-mandated cadence, so this is within §3.4). The
+   "instant claim on button appearance" enhancement is now largely inert on
+   active streams — consider a leading-edge or capped debounce if snappier
+   claims are wanted.
+
+### Pass 1 items intentionally not in scope this pass (still open, non-blocking)
+
+- Nice-to-have 9 (`settings.js` line ~110 still says per-channel toggles "live on
+  each tile's context (grid)" — they are in Settings), 10 (grid column buckets),
+  and 11 (Settings live-update completeness — partially improved by the new
+  `hydrateAuth` → `ms:settings-repaint`, but the per-channel list still only
+  refreshes on view re-enter). Coordinator scoped this pass to items 1-8.
+- All CHANGES_1 disclosed gaps remain as recorded under Pass 1 (dist not run,
+  empty `assets/`, no real-credential run, YouTube `/live` fragility, basic
+  drag-reorder). None violate §6.
