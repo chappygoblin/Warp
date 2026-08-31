@@ -95,12 +95,15 @@ export function createGrid(rootEl) {
       if (!wanted.has(id)) destroyTile(id, rec);
     }
     for (const t of state.tiles) {
-      if (!tilesById.get(t.id)) createTile(t);
-      updateTileChrome(tilesById.get(t.id), t, state);
-    }
-    for (const t of state.tiles) {
-      const rec = tilesById.get(t.id);
-      if (rec) rootEl.appendChild(rec.el);
+      let rec = tilesById.get(t.id);
+      if (!rec) {
+        rec = createTile(t);
+        // Append exactly once, on creation. Never move a tile in the DOM
+        // afterwards: relocating a node that contains a <webview> tears down
+        // and reloads the guest page. Visual order is done with CSS `order`.
+        rootEl.appendChild(rec.el);
+      }
+      updateTileChrome(rec, t, state);
     }
     applyLayout(state);
   }
@@ -111,9 +114,11 @@ export function createGrid(rootEl) {
     const { cols } = gridShape(zoom ? 1 : state.tiles.length);
     rootEl.style.setProperty('--cols', String(zoom ? 1 : Math.max(1, cols)));
 
-    for (const t of state.tiles) {
+    state.tiles.forEach((t, i) => {
       const rec = tilesById.get(t.id);
-      if (!rec) continue;
+      if (!rec) return;
+      // Visual position via CSS order — no DOM moves (see render()).
+      rec.el.style.order = String(i);
       const isFocus = !!(zoom && state.focusId === t.id);
       rec.el.classList.toggle('is-hidden', !!zoom && !isFocus);
       rec.el.classList.toggle('is-focus', isFocus);
@@ -124,7 +129,7 @@ export function createGrid(rootEl) {
       const showChat = !!(rec.userChatOpen || isFocus);
       rec.el.classList.toggle('chat-on', showChat);
       syncChat(rec, t, showChat);
-    }
+    });
   }
 
   // ---- tile element ------------------------------------------------
