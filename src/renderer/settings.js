@@ -7,9 +7,16 @@ export function createSettings(rootEl) {
   let appInfo = null;
   let subs = { items: [], fetchedAt: 0 };
 
+  let shown = false;
   store.subscribe((state) => {
-    rootEl.classList.toggle('hidden', state.view !== 'settings');
-    if (state.view === 'settings') refresh();
+    const isSettings = state.view === 'settings';
+    rootEl.classList.toggle('hidden', !isSettings);
+    if (isSettings && !shown) refresh(); // repaint only on entering the view
+    shown = isSettings;
+  });
+  // Manual repaint hook (used after auth changes etc.)
+  window.addEventListener('ms:settings-repaint', () => {
+    if (store.get().view === 'settings') refresh();
   });
 
   async function refresh() {
