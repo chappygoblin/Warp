@@ -31,18 +31,24 @@ On first launch, open **Settings** and:
 
 - **Sidebar** — live Twitch (followed) + YouTube (subscribed) channels. Click to
   add/remove a tile. `↻` forces a poll.
-- **Tiles** — each is a real `<webview>` of the live site. Chrome bar has mute,
+- **Tiles** — each shows a clean **embed player** (`player.twitch.tv` /
+  `youtube-nocookie` embed), no site chrome. Chrome bar has chat toggle, mute,
   zoom, close. Drag a tile onto another to reorder. Double-click the video to
   zoom.
-- **Mute** — per-tile `M` button, or **Mute all / Unmute all** in the top bar.
-  Muted tiles are greyed with a mute-symbol overlay.
-- **Zoom** — zoom a tile to fill the window (with the site's chat panel). Every
-  other tile is muted and the focused tile unmuted. **Zoom out** restores the
-  exact prior layout, mute states and focus. While zoomed, click another
-  sidebar channel to jump focus without losing the snapshot. `Esc` zooms out.
-- **Channel points** — Twitch tiles auto-click the claim button every 20–40s.
-  Global toggle + per-live-channel toggles in Settings. A one-time notice
-  explains the ToS grey area on first run.
+- **Chat** — grid tiles are video-only; use the per-tile **Chat** button to show
+  the embed chat column, or zoom the tile (zoom force-enables its chat).
+- **Mute** — per-tile **Mute** button, or **Mute all / Unmute all** in the top
+  bar. Muted tiles are greyed with a mute-symbol overlay.
+- **Zoom** — zoom a tile to fill the window with its chat column. Every other
+  tile is muted and the focused tile unmuted. **Zoom out** restores the exact
+  prior layout, mute states and focus. While zoomed, click another sidebar
+  channel to jump focus without losing the snapshot. `Esc` zooms out.
+- **Channel points** — because the embed player has no points UI, each Twitch
+  channel with a tile runs a **hidden off-screen `twitch.tv` webview** whose
+  only job is to click the claim button (every 20–40s, 8s cooldown). Global
+  toggle + per-live-channel toggles in Settings. A one-time notice explains the
+  ToS grey area on first run. The `+N` on a tile is that channel's session
+  claim count.
 - **Persistence** — active grid + order, per-tile mute, last zoom snapshot,
   window bounds, tokens and caches all persist via `electron-store`
   (`%APPDATA%\multistream\multistream.json`).
@@ -72,7 +78,13 @@ Settings → System).
 
 - `contextIsolation: true`, `nodeIntegration: false` in the renderer.
 - Preload exposes only a narrow `window.api` bridge (see `src/preload/index.js`).
+- The renderer is served by an in-process static HTTP server bound to
+  `127.0.0.1:47823` (serves `src/renderer/` only, no dynamic execution, path
+  traversal blocked). The main window loads `http://localhost:47823/index.html`
+  so the Twitch / YouTube embeds have a real `parent=localhost` /
+  `embed_domain=localhost`. Main-window navigation is locked to that origin.
 - `<webview>` tags are allowed only on the main window; each attach is forced to
   `nodeIntegration:false`, `contextIsolation:true`, `sandbox:true`, and its
   `src` / navigations / redirects are host-allowlisted to Twitch/YouTube/Google.
+- CSP `frame-src` is restricted to the four embed hosts.
 - No telemetry. Network calls go only to Twitch, Google and YouTube.

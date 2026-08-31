@@ -4,9 +4,14 @@ const { app, BrowserWindow, session, shell } = require('electron');
 const path = require('path');
 const log = require('./logger');
 const { store } = require('./store');
-const { PARTITIONS, ALLOWED_WEBVIEW_HOSTS } = require('../shared/constants');
+const {
+  PARTITIONS,
+  ALLOWED_WEBVIEW_HOSTS,
+  RENDERER_ORIGIN,
+} = require('../shared/constants');
 const ipc = require('./ipc');
 const poller = require('./poller');
+const rendererServer = require('./rendererServer');
 
 let mainWindow = null;
 
@@ -34,10 +39,11 @@ function hostAllowed(urlStr) {
 }
 
 function hardenWebContents(contents) {
-  // Block renderer/main-window navigation away from the app shell.
+  // Block renderer/main-window navigation away from the app shell. The shell is
+  // now served from the local renderer server, so only that origin is allowed.
   contents.on('will-navigate', (e, url) => {
     if (contents === mainWindow?.webContents) {
-      if (!url.startsWith('file://')) {
+      if (!url.startsWith(RENDERER_ORIGIN + '/') && url !== RENDERER_ORIGIN) {
         e.preventDefault();
         log.warn('Blocked main-window navigation to', url);
       }
@@ -111,7 +117,7 @@ function createWindow() {
   });
 
   if (b.maximized) mainWindow.maximize();
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  mainWindow.loadURL(`${RENDERER_ORIGIN}/index.html`);
 
   // Surface renderer console warnings/errors into the rotating log file.
   mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
@@ -155,12 +161,19 @@ function setupSessions() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   log.init();
   log.info('MultiStream starting', app.getVersion(), 'electron', process.versions.electron);
   setupSessions();
   ipc.register();
   ipc.applyStartOnLogin(store.get('settings.startOnLogin'));
+  try {
+    await rendererServer.start();
+  } catch (e) {
+    log.error('Cannot start renderer server — aborting:', e.message);
+    app.quit();
+    return;
+  }
   createWindow();
 
   app.on('activate', () => {
@@ -170,6 +183,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   poller.stop();
+  rendererServer.stop();
   if (process.platform !== 'darwin') app.quit();
 });
 

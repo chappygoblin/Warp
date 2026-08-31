@@ -5,15 +5,17 @@
 import twitchSelectors from '../shared/twitchSelectors.js';
 
 // ---------------------------------------------------------------------------
-// Mute / unmute — forces every <video> muted, drops volume, clicks the site's
-// own mute control best-effort, and keeps a MutationObserver re-applying it.
+// Mute / unmute FALLBACK for the display video webview.
+//
+// Primary muting is webview.setAudioMuted() in the renderer (reliable in
+// Electron regardless of the embed origin). This trimmed script is just a
+// belt-and-braces pass over <video> elements: force .muted and drop volume,
+// keep a debounced MutationObserver re-applying it if the embed rebuilds its
+// player. No site-DOM button clicking (the tiles are clean embeds now).
 // ---------------------------------------------------------------------------
-export function muteScript(muted, platform) {
-  const muteBtnSelectors = JSON.stringify(twitchSelectors.playerMuteButton);
+export function muteScript(muted) {
   return `(function(){
   var MUTED = ${muted ? 'true' : 'false'};
-  var PLATFORM = ${JSON.stringify(platform || '')};
-  var MUTE_BTNS = ${muteBtnSelectors};
   var C = window.__ms_mute || (window.__ms_mute = {});
   C.muted = MUTED;
   function apply(){
@@ -27,18 +29,6 @@ export function muteScript(muted, platform) {
         } else {
           v.muted = false;
           if (typeof v.__msPrevVol === 'number' && v.volume === 0){ v.volume = v.__msPrevVol; }
-        }
-      }
-      // Best-effort click of the site's mute button so its own UI matches.
-      if (PLATFORM === 'twitch'){
-        for (var s=0;s<MUTE_BTNS.length;s++){
-          var b = document.querySelector(MUTE_BTNS[s]);
-          if (b){
-            var isMutedNow = /Unmute/i.test(b.getAttribute('aria-label')||'');
-            if (C.muted && !isMutedNow) b.click();
-            if (!C.muted && isMutedNow) b.click();
-            break;
-          }
         }
       }
     } catch(e){}
@@ -133,23 +123,4 @@ export function pointsScript(enabled) {
 
 export function readPointsScript() {
   return `(function(){ var s = window.__ms_points; return s ? { claimed: s.claimed, balance: s.balance } : { claimed: 0, balance: null }; })();`;
-}
-
-// ---------------------------------------------------------------------------
-// Zoom-mode CSS to force the Twitch chat sidebar visible in the focused tile.
-// ---------------------------------------------------------------------------
-export function zoomChatCss(platform) {
-  if (platform === 'twitch') {
-    return `.channel-root__right-column, .channel-root__right-column--expanded {
-      display: flex !important; visibility: visible !important; width: 340px !important; min-width: 340px !important;
-    }
-    .right-column--theatre, [data-a-target="right-column-chat-bar"] { display: block !important; }
-    .persistent-player { position: relative !important; }`;
-  }
-  if (platform === 'youtube') {
-    return `ytd-live-chat-frame#chat, #chat.ytd-watch-flexy {
-      display: block !important; visibility: visible !important;
-    }`;
-  }
-  return '';
 }

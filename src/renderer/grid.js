@@ -1,34 +1,89 @@
-// Webview tile grid: lifecycle, layout, mute, greyout, channel-points, drag.
+// Webview tile grid.
+//
+// Per BUILD_SPEC_ADDENDUM_1:
+//  - Display tiles are CLEAN EMBEDS: player.twitch.tv / youtube-nocookie embed,
+//    plus an embed chat webview that is only in the DOM when the tile is zoomed
+//    or its per-tile chat toggle is on.
+//  - Channel-point collection runs in SEPARATE hidden full-page twitch.tv
+//    webviews (one per distinct channel), off-screen, muted, injecting only
+//    pointsScript. Display tile and miner are different webviews.
+//  - The renderer is served from http://localhost:<port>, so window.location
+//    gives the embeds a real parent / embed_domain of "localhost".
 
 import store from './state.js';
 import { gridShape } from '../shared/layout.js';
-import { muteScript, pointsScript, readPointsScript, zoomChatCss } from './webviewScripts.js';
+import { muteScript, pointsScript, readPointsScript } from './webviewScripts.js';
 
 const PARTITION = { twitch: 'persist:twitch', youtube: 'persist:youtube' };
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+// The page is served over http://localhost:<RENDERER_PORT>. The embeds validate
+// their parent / embed_domain against this hostname, and we send it as the
+// Referer for the embed webviews via the httpreferrer attribute.
+const ORIGIN = window.location.origin; // e.g. http://localhost:47823
+const PARENT = window.location.hostname || 'localhost'; // "localhost"
+const REFERRER = ORIGIN + '/';
 
 const MUTE_SVG = `<svg viewBox="0 0 24 24" width="64" height="64" aria-hidden="true">
   <path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
   <path fill="currentColor" d="M2 2l20 20" stroke="currentColor" stroke-width="2"/>
 </svg>`;
 
+// ---- embed URL builders ------------------------------------------------
+function videoUrl(t, muted) {
+  const m = muted ? 1 : 0;
+  if (t.platform === 'twitch') {
+    return `https://player.twitch.tv/?channel=${encodeURIComponent(t.channel)}&parent=${PARENT}&muted=${m}`;
+  }
+  // t.channel is the YouTube video id for youtube tiles
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+    t.channel,
+  )}?autoplay=1&mute=${m}&enablejsapi=1&origin=${encodeURIComponent(ORIGIN)}`;
+}
+
+function chatUrl(t) {
+  if (t.platform === 'twitch') {
+    return `https://www.twitch.tv/embed/${encodeURIComponent(t.channel)}/chat?parent=${PARENT}&darkpopout`;
+  }
+  return `https://www.youtube.com/live_chat?v=${encodeURIComponent(t.channel)}&embed_domain=${PARENT}`;
+}
+
+function minerUrl(channel) {
+  return `https://www.twitch.tv/${encodeURIComponent(channel)}`;
+}
+
 export function createGrid(rootEl) {
-  const tilesById = new Map(); // id -> { el, webview, ready, platform, channel }
+  const tilesById = new Map(); // tileId -> tile record
+  const minersByChannel = new Map(); // twitch channel -> { webview, channel, ready }
   let settings = null;
   let dragId = null;
+
+  // Off-screen host for the hidden points miners. Rendered (not display:none)
+  // so their timers / observers keep running.
+  let minerHost = document.getElementById('ms-miner-host');
+  if (!minerHost) {
+    minerHost = document.createElement('div');
+    minerHost.id = 'ms-miner-host';
+    minerHost.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(minerHost);
+  }
 
   store.subscribe(render);
 
   window.api.settings.get().then((s) => {
     settings = s.settings;
-    // Re-evaluate channel-point injection now that we know the real toggles
-    // (before this resolves we default to disabled).
-    for (const rec of tilesById.values()) if (rec.platform === 'twitch') injectPoints(rec);
+    syncMiners(store.get()); // now that toggles are known
+    store.emit(); // refresh tile chrome (points/miner status)
   });
 
-  // Poll injected point counters into state.
   setInterval(pollPoints, 12000);
 
+  // ---- render -------------------------------------------------------
   function render(state) {
+    // Miners run regardless of which view is showing.
+    syncMiners(state);
+
     if (state.view !== 'home') {
       rootEl.classList.add('hidden');
       return;
@@ -36,49 +91,43 @@ export function createGrid(rootEl) {
     rootEl.classList.remove('hidden');
 
     const wanted = new Set(state.tiles.map((t) => t.id));
-
-    // Remove tiles no longer wanted.
     for (const [id, rec] of [...tilesById]) {
       if (!wanted.has(id)) destroyTile(id, rec);
     }
-
-    // Add / update.
     for (const t of state.tiles) {
-      let rec = tilesById.get(t.id);
-      if (!rec) rec = createTile(t);
-      updateTileChrome(rec, t, state);
+      if (!tilesById.get(t.id)) createTile(t);
+      updateTileChrome(tilesById.get(t.id), t, state);
     }
-
-    // Order the DOM to match state.
     for (const t of state.tiles) {
       const rec = tilesById.get(t.id);
       if (rec) rootEl.appendChild(rec.el);
     }
-
     applyLayout(state);
   }
 
   function applyLayout(state) {
     const zoom = state.zoomed && state.focusId;
     rootEl.classList.toggle('zoomed', !!zoom);
-    const n = state.tiles.length;
-    const { cols } = gridShape(zoom ? 1 : n);
-    rootEl.style.setProperty('--cols', zoom ? 1 : Math.max(1, cols));
+    const { cols } = gridShape(zoom ? 1 : state.tiles.length);
+    rootEl.style.setProperty('--cols', String(zoom ? 1 : Math.max(1, cols)));
 
     for (const t of state.tiles) {
       const rec = tilesById.get(t.id);
       if (!rec) continue;
-      const isFocus = zoom && state.focusId === t.id;
+      const isFocus = !!(zoom && state.focusId === t.id);
       rec.el.classList.toggle('is-hidden', !!zoom && !isFocus);
-      rec.el.classList.toggle('is-focus', !!isFocus);
+      rec.el.classList.toggle('is-focus', isFocus);
       rec.el.classList.toggle('muted', !!t.muted);
       applyMute(rec, t.muted);
-      if (isFocus) ensureZoomChat(rec);
-      else clearZoomChat(rec);
+
+      // Chat shows when zoomed-focused OR the per-tile toggle is on.
+      const showChat = !!(rec.userChatOpen || isFocus);
+      rec.el.classList.toggle('chat-on', showChat);
+      syncChat(rec, t, showChat);
     }
   }
 
-  // ---- tile element ---------------------------------------------------
+  // ---- tile element ------------------------------------------------
   function createTile(t) {
     const el = document.createElement('div');
     el.className = 'tile';
@@ -108,22 +157,24 @@ export function createGrid(rootEl) {
       <span class="tile-name"></span>
       <span class="tile-points" title="Channel points claimed this session"></span>
       <span class="spacer"></span>
-      <button class="t-btn t-mute" title="Mute / unmute">M</button>
-      <button class="t-btn t-zoom" title="Zoom in">⤢</button>
-      <button class="t-btn t-close" title="Close tile">✕</button>
+      <button class="t-btn t-chat" title="Toggle chat">Chat</button>
+      <button class="t-btn t-mute" title="Mute / unmute">Mute</button>
+      <button class="t-btn t-zoom" title="Zoom in">Zoom</button>
+      <button class="t-btn t-close" title="Close tile">&times;</button>
     `;
+
+    const body = document.createElement('div');
+    body.className = 'tile-body';
 
     const stage = document.createElement('div');
     stage.className = 'tile-stage';
 
     const webview = document.createElement('webview');
+    webview.className = 'tile-video';
     webview.setAttribute('partition', PARTITION[t.platform]);
-    // no 'allowpopups' — popups are denied; links open in the system browser
-    webview.setAttribute('src', tileUrl(t));
-    webview.setAttribute(
-      'useragent',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    );
+    webview.setAttribute('httpreferrer', REFERRER);
+    webview.setAttribute('useragent', UA);
+    webview.setAttribute('src', videoUrl(t, tileInitialMuted(t.id)));
 
     const overlay = document.createElement('div');
     overlay.className = 'mute-overlay';
@@ -136,30 +187,42 @@ export function createGrid(rootEl) {
       e.stopPropagation();
       rec.failed = false;
       errBox.classList.add('hidden');
+      const cur = store.findTile(t.id);
       try {
         rec.webview.stop();
       } catch (_) {}
       try {
-        rec.webview.loadURL(tileUrl(t));
+        rec.webview.loadURL(videoUrl(t, cur ? !!cur.muted : false), { httpReferrer: REFERRER });
       } catch (_) {
-        rec.webview.reload();
+        try {
+          rec.webview.reload();
+        } catch (__) {}
       }
     });
 
     stage.appendChild(webview);
     stage.appendChild(overlay);
     stage.appendChild(errBox);
+
+    const chatEl = document.createElement('div');
+    chatEl.className = 'tile-chat';
+
+    body.appendChild(stage);
+    body.appendChild(chatEl);
     el.appendChild(chrome);
-    el.appendChild(stage);
+    el.appendChild(body);
 
     const rec = {
       el,
       webview,
+      chatEl,
+      chatWebview: null,
+      chatUrlLoaded: null,
       ready: false,
+      failed: false,
+      userChatOpen: false,
       platform: t.platform,
       channel: t.channel,
-      chatCssHandle: null, // key returned by webview.insertCSS(), for later removal
-      failed: false,
     };
     tilesById.set(t.id, rec);
 
@@ -170,13 +233,17 @@ export function createGrid(rootEl) {
     chrome.querySelector('.t-mute').addEventListener('click', (e) => {
       e.stopPropagation();
       const cur = store.findTile(t.id);
-      store.setTileMuted(t.id, !cur.muted);
+      store.setTileMuted(t.id, !(cur && cur.muted));
+    });
+    chrome.querySelector('.t-chat').addEventListener('click', (e) => {
+      e.stopPropagation();
+      rec.userChatOpen = !rec.userChatOpen;
+      store.emit();
     });
     chrome.querySelector('.t-zoom').addEventListener('click', (e) => {
       e.stopPropagation();
       window.dispatchEvent(new CustomEvent('ms:zoom-toggle', { detail: { id: t.id } }));
     });
-    // Click the video area to zoom in (but not when already zoomed).
     stage.addEventListener('dblclick', () => {
       window.dispatchEvent(new CustomEvent('ms:zoom-toggle', { detail: { id: t.id } }));
     });
@@ -187,24 +254,18 @@ export function createGrid(rootEl) {
       errBox.classList.add('hidden');
       const tile = store.findTile(t.id);
       applyMute(rec, tile ? tile.muted : false, true);
-      if (t.platform === 'twitch') injectPoints(rec);
-      try {
-        webview.setAudioMuted(tile ? !!tile.muted : false);
-      } catch (_) {}
     });
     webview.addEventListener('did-navigate', () => {
-      // A full navigation drops inserted CSS and detaches the page context.
-      // Mark not-ready; the dom-ready handler below re-injects everything.
-      rec.chatCssHandle = null;
+      // A full navigation detaches the page context; dom-ready re-applies.
       rec.ready = false;
     });
     webview.addEventListener('did-fail-load', (e) => {
-      // -3 == ABORTED (in-page nav / user stop); ignore. Ignore subframe fails.
-      if (e.errorCode === -3 || e.isMainFrame === false) return;
+      if (e.errorCode === -3 || e.isMainFrame === false) return; // aborts / subframes
       rec.failed = true;
       rec.ready = false;
-      const msg = errBox.querySelector('.tile-error-msg');
-      msg.textContent = `Failed to load (${e.errorCode}${e.errorDescription ? ' ' + e.errorDescription : ''}).`;
+      errBox.querySelector('.tile-error-msg').textContent = `Failed to load (${e.errorCode}${
+        e.errorDescription ? ' ' + e.errorDescription : ''
+      }).`;
       errBox.classList.remove('hidden');
     });
     webview.addEventListener('crashed', () => {
@@ -215,108 +276,155 @@ export function createGrid(rootEl) {
     });
     webview.addEventListener('destroyed', () => {
       rec.ready = false;
-      rec.chatCssHandle = null;
     });
 
     return rec;
+  }
+
+  function tileInitialMuted(id) {
+    const t = store.findTile(id);
+    return t ? !!t.muted : false;
   }
 
   function updateTileChrome(rec, t, state) {
     const nameEl = rec.el.querySelector('.tile-name');
     nameEl.textContent = t.name || t.channel;
     nameEl.title = t.title || t.name || t.channel;
+
     const pts = rec.el.querySelector('.tile-points');
     if (t.platform === 'twitch') {
       const n = state.pointsClaimed[t.id] || 0;
       pts.textContent = n > 0 ? `+${n}` : '';
+      pts.title = minersByChannel.has(t.channel)
+        ? `${n} claimed this session (hidden miner active)`
+        : 'Channel points off for this channel';
     } else {
       pts.textContent = '';
     }
+
+    const isFocus = state.zoomed && state.focusId === t.id;
     const zoomBtn = rec.el.querySelector('.t-zoom');
-    zoomBtn.textContent = state.zoomed && state.focusId === t.id ? '⤡' : '⤢';
-    zoomBtn.title = state.zoomed && state.focusId === t.id ? 'Zoom out' : 'Zoom in';
+    zoomBtn.textContent = isFocus ? 'Unzoom' : 'Zoom';
+    zoomBtn.title = isFocus ? 'Zoom out' : 'Zoom in';
+    rec.el.querySelector('.t-mute').classList.toggle('active', !!t.muted);
+    rec.el.querySelector('.t-chat').classList.toggle('active', !!(rec.userChatOpen || isFocus));
   }
 
   function destroyTile(id, rec) {
     try {
-      rec.webview.remove(); // triggers webContents teardown
+      if (rec.chatWebview) rec.chatWebview.remove();
+    } catch (_) {}
+    try {
+      rec.webview.remove();
     } catch (_) {}
     rec.el.remove();
     tilesById.delete(id);
   }
 
-  // ---- injection ---------------------------------------------------
+  // ---- chat webview lifecycle -----------------------------------
+  function syncChat(rec, t, show) {
+    if (show) {
+      if (!rec.chatWebview) {
+        const cw = document.createElement('webview');
+        cw.className = 'tile-chat-wv';
+        cw.setAttribute('partition', PARTITION[rec.platform]);
+        cw.setAttribute('httpreferrer', REFERRER);
+        cw.setAttribute('useragent', UA);
+        cw.setAttribute('src', chatUrl(t));
+        rec.chatUrlLoaded = chatUrl(t);
+        rec.chatEl.appendChild(cw);
+        rec.chatWebview = cw;
+      }
+    } else if (rec.chatWebview) {
+      try {
+        rec.chatWebview.remove();
+      } catch (_) {}
+      rec.chatWebview = null;
+      rec.chatUrlLoaded = null;
+    }
+  }
+
+  // ---- mute -----------------------------------------------------
   function applyMute(rec, muted, force) {
     if (!rec.ready) return;
     if (!force && rec._lastMute === muted) return;
     rec._lastMute = muted;
     try {
-      rec.webview.setAudioMuted(!!muted);
+      rec.webview.setAudioMuted(!!muted); // primary
     } catch (_) {}
-    rec.webview.executeJavaScript(muteScript(!!muted, rec.platform)).catch(() => {});
+    rec.webview.executeJavaScript(muteScript(!!muted)).catch(() => {}); // fallback
   }
 
-  function injectPoints(rec) {
-    if (!rec.ready || rec.platform !== 'twitch') return;
-    const enabled = channelPointsEnabled(rec.channel);
-    rec.webview.executeJavaScript(pointsScript(enabled)).catch(() => {});
-  }
-
+  // ---- hidden points miners ------------------------------------
   function channelPointsEnabled(channel) {
-    // Until settings resolve, stay OFF so the injector never runs against the
-    // user's wishes; grid re-injects once settings arrive.
-    if (!settings) return false;
+    if (!settings) return false; // stay off until real toggles are known
     if (!settings.channelPointsGlobal) return false;
     const per = settings.channelPointsPerChannel || {};
     return per[channel] !== false;
   }
 
-  function ensureZoomChat(rec) {
-    const css = zoomChatCss(rec.platform);
-    if (!css || !rec.ready || rec.chatCssHandle || rec._chatCssPending) return;
-    rec._chatCssPending = true;
-    rec.webview
-      .insertCSS(css)
-      .then((key) => {
-        rec.chatCssHandle = key;
-      })
-      .catch(() => {})
-      .finally(() => {
-        rec._chatCssPending = false;
-      });
+  function syncMiners(state) {
+    const want = new Set();
+    for (const t of state.tiles) {
+      if (t.platform === 'twitch' && channelPointsEnabled(t.channel)) want.add(t.channel);
+    }
+    for (const [chan, miner] of [...minersByChannel]) {
+      if (!want.has(chan)) {
+        try {
+          miner.webview.remove();
+        } catch (_) {}
+        minersByChannel.delete(chan);
+      }
+    }
+    for (const chan of want) {
+      if (!minersByChannel.has(chan)) minersByChannel.set(chan, createMiner(chan));
+    }
   }
 
-  function clearZoomChat(rec) {
-    if (!rec.chatCssHandle || !rec.ready) return;
-    const handle = rec.chatCssHandle;
-    rec.chatCssHandle = null;
-    rec.webview.removeInsertedCSS(handle).catch(() => {});
+  function createMiner(channel) {
+    const webview = document.createElement('webview');
+    webview.setAttribute('partition', PARTITION.twitch);
+    webview.setAttribute('useragent', UA);
+    webview.setAttribute('src', minerUrl(channel));
+    const miner = { webview, channel, ready: false };
+    webview.addEventListener('dom-ready', () => {
+      miner.ready = true;
+      try {
+        webview.setAudioMuted(true);
+      } catch (_) {}
+      // Miners inject ONLY the points collector (tight selectors + 8s cooldown).
+      webview.executeJavaScript(pointsScript(true)).catch(() => {});
+    });
+    webview.addEventListener('did-navigate', () => {
+      miner.ready = false;
+    });
+    webview.addEventListener('destroyed', () => {
+      miner.ready = false;
+    });
+    minerHost.appendChild(webview);
+    return miner;
   }
 
   function pollPoints() {
-    for (const [id, rec] of tilesById) {
-      if (rec.platform !== 'twitch' || !rec.ready) continue;
-      rec.webview
+    for (const t of store.get().tiles) {
+      if (t.platform !== 'twitch') continue;
+      const miner = minersByChannel.get(t.channel);
+      if (!miner || !miner.ready) continue;
+      miner.webview
         .executeJavaScript(readPointsScript())
         .then((r) => {
-          if (r && typeof r.claimed === 'number') store.setPointsClaimed(id, r.claimed);
+          if (r && typeof r.claimed === 'number') store.setPointsClaimed(t.id, r.claimed);
         })
         .catch(() => {});
     }
   }
 
-  // Allow settings screen to push updated settings in.
+  // Settings screen pushes updated toggles in here.
   window.addEventListener('ms:settings-changed', (e) => {
     settings = e.detail;
-    for (const rec of tilesById.values()) if (rec.platform === 'twitch') injectPoints(rec);
+    syncMiners(store.get());
   });
 
-  function tileUrl(t) {
-    if (t.platform === 'twitch') return `https://www.twitch.tv/${encodeURIComponent(t.channel)}`;
-    return `https://www.youtube.com/watch?v=${encodeURIComponent(t.channel)}`;
-  }
-
-  // expose a mute-all helper for the toolbar
   return {
     muteAll(muted) {
       for (const t of store.get().tiles) store.setTileMuted(t.id, muted);

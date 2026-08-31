@@ -12,6 +12,9 @@ files:
   - "!**/*.map"
   - "!docs/**"
 
+# src/**/* bundles src/main/rendererServer.js and all of src/renderer/, which the
+# in-process HTTP server serves from inside app.asar at runtime. No extra
+# runtime dependency (Node's built-in http/fs only).
 # No secrets are bundled. electron-store data lives in %APPDATA%, never in the package.
 
 win:

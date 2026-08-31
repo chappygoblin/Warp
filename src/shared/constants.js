@@ -8,6 +8,13 @@ const TWITCH_REDIRECT_PORT = 47822; // fixed port — must match the Twitch app 
 const TWITCH_REDIRECT_URI = `http://localhost:${TWITCH_REDIRECT_PORT}/twitch/callback`;
 const TWITCH_SCOPES = ['user:read:follows'];
 
+// Fixed port for the in-process HTTP server that serves src/renderer. The main
+// window loads http://localhost:<port>/index.html so the page has a real
+// hostname ("localhost"), which is what the Twitch / YouTube embed players and
+// chat widgets validate their parent= / embed_domain= against.
+const RENDERER_PORT = 47823;
+const RENDERER_ORIGIN = `http://localhost:${RENDERER_PORT}`;
+
 const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/youtube.readonly'];
 
 const DEFAULT_SETTINGS = {
@@ -56,6 +63,8 @@ module.exports = {
   TWITCH_REDIRECT_PORT,
   TWITCH_REDIRECT_URI,
   TWITCH_SCOPES,
+  RENDERER_PORT,
+  RENDERER_ORIGIN,
   GOOGLE_SCOPES,
   DEFAULT_SETTINGS,
   PARTITIONS,
