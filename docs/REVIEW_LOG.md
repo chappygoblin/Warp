@@ -263,3 +263,181 @@ surface, webview hardening and navigation validation unchanged.
 - All CHANGES_1 disclosed gaps remain as recorded under Pass 1 (dist not run,
   empty `assets/`, no real-credential run, YouTube `/live` fragility, basic
   drag-reorder). None violate §6.
+
+---
+
+## 2026-08-30 — Pass 3
+
+RESULT: PASS
+
+Audited commit `dbc424b` (the tile-rendering rework per
+`docs/BUILD_SPEC_ADDENDUM_1.md`; details in `CHANGES_4.md`) against the addendum
+and §6. Diff: `constants.js`, `main/index.js`, new `main/rendererServer.js`,
+`renderer/index.html` (CSP), `renderer/grid.js` (rewritten), `renderer/styles.css`,
+`README.md`. `renderer.js` / `sidebar.js` / `state.js` / `zoom.js` /
+`twitchSelectors.js` / `layout.js` unchanged. `node --check` clean on all
+touched + related files. `electron .` boots clean: renderer server binds
+`http://localhost:47823`, main window loads it, Twitch poll runs, process stays
+up 22 s, no `[renderer]` warnings/errors in `main.log` (so the http-served ESM
+renderer loaded with no CSP or JS errors), no stderr.
+
+The eight audit points check out; findings are minor/robustness only. The
+embeds' visual rendering could NOT be verified here — see "Verified statically
+only" below.
+
+### Audit-point verification
+
+1. **`rendererServer.js` — SOUND.** `GET`/`HEAD` only (405 otherwise). Traversal
+   guard is `decodeURIComponent(new URL().pathname)` → `path.normalize(join(ROOT,
+   rel))` → allow iff `full === ROOT || full.startsWith(ROOT + path.sep)`.
+   Repro'd against `..%2f..%2f`, `..%5c..%5c` (both → 403), literal `..` and
+   `%2e%2e` (collapsed to stay inside ROOT, then 404 if absent), `/subdir/../x`
+   (resolves inside ROOT) — all safe. No directory listing (a dir hits
+   `readFile` → EISDIR → 404). `Cache-Control: no-store` +
+   `X-Content-Type-Options: nosniff`; content-type map correct for the html/js/
+   css actually served. `fs.readFile` reads through `app.asar`. Bind failure →
+   `server.on('error')` rejects → `index.js` logs and `app.quit()`s (no blank
+   window). `window-all-closed` → `rendererServer.stop()` → `server.close()`.
+   Idempotent `start()`. Defect 1 below (null-byte path) is the only gap.
+
+2. **`main/index.js` hardening — NO REGRESSION, origin correctly locked.**
+   `whenReady` is now `async`: `ipc.register()` + `applyStartOnLogin()` still run
+   *before* `await rendererServer.start()` and `createWindow()`, so no
+   IPC/`ready` ordering regression (renderer can't invoke a missing handler).
+   Main-window `will-navigate` now blocks everything except
+   `url === RENDERER_ORIGIN || url.startsWith(RENDERER_ORIGIN + '/')` — prefix-safe
+   (`http://localhost:47823.evil/`, `...:478230/` both rejected). `file://` is no
+   longer allowed for the main window, matching the new load path.
+   `contextIsolation:true`, `nodeIntegration:false`, `sandbox:false` (preload
+   uses `require`), `webviewTag:true`, the `will-attach-webview` forcing of
+   `nodeIntegration:false`/`contextIsolation:true`/`sandbox:true` + `hostAllowed`
+   on `src`/`will-navigate`/`will-redirect`, and the narrow preload surface are
+   all unchanged. New embed hosts were already in `ALLOWED_WEBVIEW_HOSTS`.
+
+3. **`index.html` CSP — permits exactly the embeds, nothing broader.**
+   `frame-src`/`child-src` = `https://player.twitch.tv https://www.twitch.tv
+   https://www.youtube.com https://www.youtube-nocookie.com`; covers the Twitch
+   player + Twitch `/embed/<c>/chat` + YouTube nocookie `/embed` + YouTube
+   `/live_chat`. `script-src 'self'`, `connect-src 'self'`, `img-src 'self'
+   https: data:` unchanged. (Note: `frame-src` does not actually gate Electron
+   `<webview>` guests — the real gate is `will-attach-webview` +
+   `ALLOWED_WEBVIEW_HOSTS`, which is correct — so this is defense-in-depth, not
+   the enforcement path. Harmless and correctly scoped.)
+
+4. **`grid.js` display tiles — no video reload on zoom / focus-switch / chat
+   toggle.** The video `<webview>` gets its `src` once in `createTile`; the only
+   other load is the explicit Retry handler (`loadURL(videoUrl, {httpReferrer})`).
+   Zoom/switch/chat-toggle only mutate `is-hidden`/`is-focus`/`chat-on` classes,
+   call `applyMute` (`setAudioMuted` + `executeJavaScript(muteScript)` — no
+   reload), and `syncChat`. Chat webview lifecycle: created+appended only when
+   `rec.userChatOpen || isFocus`, `.remove()`d + nulled otherwise; `createTile`
+   guards `if (!rec.chatWebview)` so no double-append across back-to-back
+   renders; `destroyTile` removes chat then video then the element. Mute:
+   `setAudioMuted` primary, trimmed `muteScript` (no platform arg, no site-DOM
+   button clicking, per-`<video>` `__msPrevVol`) fallback; `&muted=` is
+   initial-state only.
+
+5. **Hidden points miners — correct lifecycle, dedupe, no double-inject.**
+   `#ms-miner-host` (`position:fixed;left:-10000px;opacity:0`, not
+   `display:none`) appended once. `minersByChannel` keyed by channel.
+   `syncMiners(state)` runs first thing in `render()` (before the view
+   early-return) and from the settings `.then` and `ms:settings-changed`. Desired
+   set = distinct Twitch channels with a tile AND `channelPointsEnabled(channel)`
+   (`!settings → false`, `!channelPointsGlobal → false`, `per[ch] !== false`), so
+   global-off ⇒ `want` empty ⇒ every miner `.remove()`d ⇒ zero miners. Creates
+   only for channels not already in the map (no duplicate). Each miner injects
+   `pointsScript(true)` once per `dom-ready`; `pointsScript` is idempotent
+   (existing `window.__ms_points` ⇒ only flips `.enabled`); `did-navigate` →
+   `miner.ready = false`; full reload re-injects fresh. The `d49558d` stopgap is
+   intact and now the only points path: `twitchSelectors.claimBonusButton` is
+   tight (`"Claim Bonus"`, `.claimable-bonus__button/__icon`, no broad
+   `summary button:not([disabled])`), and `pointsScript` keeps the 8 s
+   `lastClaim` cooldown + `isLink` guard + `looksBalance` guard. `pollPoints`
+   (12 s) reads `readPointsScript()` from the matching miner → `+N`. ToS ack
+   (`misc.pointsAckShown` + opt-out → `channelPointsGlobal:false` →
+   `ms:settings-changed` → `syncMiners`) unchanged and respected.
+
+6. **Removed `zoomChatCss` / `ensureZoomChat` / `clearZoomChat` / `chatCssHandle`
+   — no dangling references** (grep across `src/` finds only a comment mention of
+   `file://` in `rendererServer.js`). `muteScript` platform arg and the
+   mute-button-click block are gone; callers pass `muteScript(muted)`.
+
+7. **Preserved:** `did-navigate → rec.ready = false` on both the tile video
+   webview and the miner webview; `did-fail-load` (ignores `-3` / subframe) +
+   `crashed` → error box + Retry, `dom-ready` clears it; `zoom.js`
+   snapshot/switch/restore is byte-for-byte unchanged.
+
+### Defects (all minor / non-blocking)
+
+1. `src/main/rendererServer.js` — a request whose decoded path contains a NUL
+   (`GET /%00`) passes the traversal guard and reaches `fs.readFile` with a
+   null-byte path, which throws **synchronously** (`ERR_INVALID_ARG_VALUE`)
+   inside the request handler → caught by `process.on('uncaughtException')` (app
+   survives) but that socket's response is never written and hangs until it
+   times out. Localhost-only surface; the renderer/embeds never send `%00`.
+   Fix: `if (rel.includes('\0')) { 400 }` or wrap the handler body in try/catch.
+
+2. `src/main/index.js` — the main window hooks `will-navigate` but not
+   `will-redirect`. The renderer server never emits a 3xx so this is currently
+   moot, but for parity with the webview hardening add a `will-redirect` guard
+   on the main `webContents` locked to `RENDERER_ORIGIN`.
+
+3. `src/renderer/grid.js` — `state.pointsClaimed[tileId]` is not cleared when a
+   channel's miner is removed (points toggled off mid-session). The tile's `+N`
+   freezes at its last value while the tooltip flips to "Channel points off for
+   this channel". Cosmetic inconsistency; clear the counter on miner removal (or
+   leave the tooltip alone if the frozen total is intentional).
+
+4. `src/renderer/grid.js` — `createMiner()` has no `did-fail-load` / `crashed`
+   handler. A miner whose off-screen `twitch.tv/<channel>` load fails (transient
+   offline) stays `ready:false` forever — `pollPoints` skips it and it never
+   reloads until the channel leaves the desired set, so points collection for
+   that channel silently stops. Add a `reload()` on failure (mirrors the display
+   tile's Retry).
+
+5. `src/renderer/grid.js` — `rec.chatUrlLoaded` is written in `syncChat` but
+   never read (dead field; harmless).
+
+6. Carried forward from Pass 2, still open, non-blocking: `poller.js`
+   `forcePoll()` uses `pollX().then(scheduleX)` while `start()` uses
+   `.finally(scheduleX)` (latent — a reject would kill that source's loop);
+   `pointsScript` MutationObserver debounce has no max-wait (on a
+   continuously-mutating page the observer-driven `tryClaim` may never fire,
+   leaving only the 20-40 s loop — within §3.4).
+
+### §6 regression check (items 1-10)
+
+No regressions. 1: boots clean over the new origin. 2: features implemented and
+wired per the addendum (embeds/miners/chat-toggle). 3: auth flows untouched —
+child `BrowserWindow` + loopback on 47822, independent of the 47823 renderer
+server. 4: live lists unchanged. 5: mute (`setAudioMuted`), grey-out overlay,
+zoom/restore all intact. 6: points injector present via miners, toggleable
+(global + per-channel drive `syncMiners`), selectors still centralised in
+`src/shared/twitchSelectors.js`. 7: no secrets; `.gitignore` unchanged. 8:
+`electron-builder.yml` `files: [src/**/*, package.json]` already bundles
+`src/main/rendererServer.js` and `src/renderer/**`; no new runtime dependency
+(`http`/`fs` are core) — NSIS + portable config still correct. 9:
+`contextIsolation`/`nodeIntegration`/preload unchanged. 10: `README.md` updated
+(embeds, chat toggle, hidden miners, localhost server, CSP); `SETUP.md` still
+accurate (no new OAuth redirect; Twitch redirect URI unchanged).
+
+### Verified statically only (needs a real GUI + logged-in Twitch/YouTube + a
+### live channel — cannot be exercised in this environment)
+
+- Whether the **Twitch player / Twitch chat / YouTube player / YouTube live-chat
+  embeds actually render**. The `parent=localhost` / `embed_domain=localhost` +
+  `httpreferrer="http://localhost:47823/"` mechanism is implemented exactly per
+  the addendum (attribute name and the `loadURL` `httpReferrer` option are both
+  correct Electron APIs), but only a live run can confirm the embeds accept the
+  localhost referrer. Disclosed in `CHANGES_4.md` "Known gaps".
+- YouTube `live_chat?embed_domain=localhost` in particular may be rejected if
+  YouTube requires a public registered domain — player would still work, chat
+  pane could show "unavailable" (disclosed).
+- `localhost` → `127.0.0.1` resolution with the IPv6-first / retry fallback
+  (works on this dev box; a `::1`-only host with no fallback would fail to load
+  the renderer — would need a dual-stack bind).
+- Whether Chromium's background-timer throttling of the off-screen
+  (`opacity:0`, clipped) miner webviews stays loose enough not to stretch the
+  20-40 s claim loop meaningfully (expected fine; unverified).
+- `npm run dist` still not executed (unchanged from prior passes; config
+  sanity-checked, now also covers the renderer server via `src/**/*`).
