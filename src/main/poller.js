@@ -4,6 +4,7 @@ const log = require('./logger');
 const { store, getSettings } = require('./store');
 const twitchLive = require('./live/twitch');
 const youtubeLive = require('./live/youtube');
+const youtubeMedia = require('./media/youtube');
 const googleAuth = require('./auth/google');
 
 let mainWindow = null;
@@ -17,6 +18,7 @@ let youtubeBackoff = 1;
 let twitchInFlight = null;
 let youtubeInFlight = null;
 let subsInFlight = null;
+let feedInFlight = null;
 
 function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -62,8 +64,17 @@ function publicAuthState() {
           expired: !!(t.expiresAt !== undefined && t.expiresAt !== null && Date.now() > t.expiresAt),
         }
       : null,
-    google: g ? { channelTitle: g.channelTitle } : null,
+    google: g ? { channelTitle: g.channelTitle, canWrite: googleCanWrite(g) } : null,
   };
+}
+
+// The stored grant allows Like / Unsubscribe only with a write scope.
+function googleCanWrite(g) {
+  const scopes = new Set(String((g && g.scope) || '').split(/\s+/));
+  return (
+    scopes.has('https://www.googleapis.com/auth/youtube.force-ssl') ||
+    scopes.has('https://www.googleapis.com/auth/youtube')
+  );
 }
 
 // --- Twitch loop --------------------------------------------------------
@@ -204,6 +215,98 @@ async function _pollYouTubeOnce() {
   }
 }
 
+// --- YouTube Videos browse feed --------------------------------------
+function ensureFeed(force = false) {
+  if (feedInFlight) return feedInFlight; // coalesce
+  feedInFlight = _ensureFeed(force).finally(() => {
+    feedInFlight = null;
+  });
+  return feedInFlight;
+}
+
+async function _ensureFeed(force) {
+  const empty = { fetchedAt: 0, channels: {} };
+  const cached = store.get('cache.youtubeFeed') || empty;
+  const settings = getSettings();
+  const ttlMs = Math.max(1, settings.youtubeFeedTtlMin || 30) * 60 * 1000;
+  const hasData = cached.channels && Object.keys(cached.channels).length > 0;
+  if (!force && cached.fetchedAt && Date.now() - cached.fetchedAt < ttlMs && hasData) {
+    return cached;
+  }
+  const accessToken = await validGoogleAccessToken();
+  if (!accessToken) return cached;
+  const subs = await ensureSubs(false);
+  if (!store.get('tokens.google')) return cached;
+  if (!subs || !subs.items.length) return cached;
+
+  const fresh = await youtubeMedia.fetchSubUploads({
+    channels: subs.items,
+    exclude: new Set(settings.youtubeExclude || []),
+    perChannel: settings.youtubeFeedPerChannel,
+    concurrency: settings.youtubeConcurrency,
+    politeDelayMs: settings.youtubePoliteDelayMs,
+    accessToken,
+  });
+  const out = { fetchedAt: fresh.fetchedAt, channels: fresh.channels };
+  store.set('cache.youtubeFeed', out);
+  return out;
+}
+
+async function requireGoogleToken() {
+  const accessToken = await validGoogleAccessToken();
+  if (!accessToken) throw new Error('Connect Google first.');
+  return accessToken;
+}
+function requireGoogleWrite() {
+  if (!googleCanWrite(store.get('tokens.google'))) {
+    throw new Error('Re-authenticate with write access to do that.');
+  }
+}
+
+async function searchVideos(q) {
+  return youtubeMedia.search({ q, accessToken: await requireGoogleToken() });
+}
+
+async function trendingVideos() {
+  return youtubeMedia.trending({ accessToken: await requireGoogleToken() });
+}
+
+async function videoDetails(videoId) {
+  const accessToken = await requireGoogleToken();
+  return youtubeMedia.videoDetails(videoId, accessToken, {
+    withRating: googleCanWrite(store.get('tokens.google')),
+  });
+}
+
+async function videoComments(videoId, pageToken) {
+  return youtubeMedia.comments(videoId, await requireGoogleToken(), pageToken);
+}
+
+async function rateVideo(videoId, rating) {
+  const accessToken = await requireGoogleToken();
+  requireGoogleWrite();
+  return youtubeMedia.rate(videoId, rating, accessToken);
+}
+
+async function unsubscribeChannel(channelId) {
+  const accessToken = await requireGoogleToken();
+  requireGoogleWrite();
+  const r = await youtubeMedia.unsubscribe(channelId, accessToken);
+  // Prune local caches so the UI updates without a full subs refresh.
+  const subs = store.get('cache.youtubeSubs');
+  if (subs && Array.isArray(subs.items)) {
+    subs.items = subs.items.filter((c) => c.channelId !== channelId);
+    store.set('cache.youtubeSubs', subs);
+    send('youtube:subs', { count: subs.items.length, fetchedAt: subs.fetchedAt });
+  }
+  const feed = store.get('cache.youtubeFeed');
+  if (feed && feed.channels && feed.channels[channelId]) {
+    delete feed.channels[channelId];
+    store.set('cache.youtubeFeed', feed);
+  }
+  return r;
+}
+
 function scheduleYouTube() {
   clearTimeout(youtubeTimer);
   const base = Math.max(60, getSettings().youtubeSweepSec) * 1000;
@@ -259,4 +362,11 @@ module.exports = {
   validGoogleAccessToken,
   publicAuthState,
   ensureSubs,
+  ensureFeed,
+  searchVideos,
+  trendingVideos,
+  videoDetails,
+  videoComments,
+  rateVideo,
+  unsubscribeChannel,
 };

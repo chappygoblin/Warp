@@ -5,18 +5,20 @@ import { createGrid } from './grid.js';
 import { createSidebar } from './sidebar.js';
 import { createSettings } from './settings.js';
 import { initZoom } from './zoom.js';
+import { createYtFeed } from './ytfeed.js';
+import { TABS } from '../shared/layout.js';
 
 const app = document.getElementById('app');
 app.innerHTML = `
   <header class="topbar">
     <div class="brand">MultiStream</div>
     <nav class="tabs">
-      <button data-view="home" class="tab active">Grid</button>
-      <button data-view="settings" class="tab">Settings</button>
+      ${TABS.map((t) => `<button class="tab" data-tab="${t.id}">${t.label}</button>`).join('')}
+      <button class="tab tab-settings" data-view="settings">Settings</button>
     </nav>
     <div class="topbar-actions">
-      <button id="btn-mute-all" title="Mute every tile">Mute all</button>
-      <button id="btn-unmute-all" title="Unmute every tile">Unmute all</button>
+      <button id="btn-mute-all" title="Mute every tile in this tab">Mute all</button>
+      <button id="btn-unmute-all" title="Unmute every tile in this tab">Unmute all</button>
       <button id="btn-zoom-out" title="Zoom out" class="hidden">Zoom out</button>
       <button id="btn-refresh" title="Refresh live lists">↻ Live</button>
     </div>
@@ -24,7 +26,14 @@ app.innerHTML = `
   </header>
   <main class="body">
     <aside class="sidebar" id="sidebar"></aside>
-    <section class="grid" id="grid"></section>
+    <div class="panes" id="panes">
+      ${TABS.map(
+        (t) => `<section class="grid-pane" data-tab="${t.id}">
+          <div class="pane-toolbar"></div>
+          ${t.kind === 'ytvideos' ? '<div class="yt-list"></div>' : '<div class="grid-tiles"></div>'}
+        </section>`,
+      ).join('')}
+    </div>
     <section class="settings-view hidden" id="settings"></section>
   </main>
   <div class="modal-backdrop hidden" id="ack-modal">
@@ -41,20 +50,34 @@ app.innerHTML = `
   </div>
 `;
 
-const grid = createGrid(document.getElementById('grid'));
+// One grid instance per content tab. The pane element carries the grid layout
+// classes; tiles live in its inner .grid-tiles, the toolbar in .pane-toolbar.
+for (const def of TABS) {
+  const paneEl = document.querySelector(`.grid-pane[data-tab="${def.id}"]`);
+  if (def.kind === 'ytvideos') createYtFeed(paneEl);
+  else createGrid(paneEl, def.id, def.kind);
+}
 createSidebar(document.getElementById('sidebar'));
 createSettings(document.getElementById('settings'));
 initZoom();
 
-// ---- top bar ----------------------------------------------------------
-document.querySelectorAll('.tab').forEach((btn) => {
+// ---- top bar --------------------------------------------------------
+document.querySelectorAll('.tabs .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
-    store.set({ view: btn.dataset.view });
+    if (btn.dataset.view === 'settings') {
+      store.set({ view: 'settings' });
+    } else {
+      store.set({ view: 'home' });
+      store.setActiveTab(btn.dataset.tab);
+    }
   });
 });
-document.getElementById('btn-mute-all').addEventListener('click', () => grid.muteAll(true));
-document.getElementById('btn-unmute-all').addEventListener('click', () => grid.muteAll(false));
+
+function muteActiveTab(muted) {
+  for (const t of store.curTab().tiles) store.setTileMuted(t.id, muted);
+}
+document.getElementById('btn-mute-all').addEventListener('click', () => muteActiveTab(true));
+document.getElementById('btn-unmute-all').addEventListener('click', () => muteActiveTab(false));
 document.getElementById('btn-zoom-out').addEventListener('click', () =>
   window.dispatchEvent(new CustomEvent('ms:zoom-out')),
 );
@@ -66,8 +89,21 @@ document.getElementById('btn-refresh').addEventListener('click', () => {
 // ---- render reactions ----------------------------------------------
 store.subscribe((state) => {
   document.getElementById('status').textContent = state.status || '';
-  document.getElementById('btn-zoom-out').classList.toggle('hidden', !state.zoomed);
-  document.body.classList.toggle('zoom-mode', state.zoomed);
+
+  const home = state.view === 'home';
+  document.querySelectorAll('.tabs .tab').forEach((b) => {
+    const on = b.dataset.view === 'settings' ? !home : home && b.dataset.tab === state.activeTab;
+    b.classList.toggle('active', on);
+  });
+  document.getElementById('settings').classList.toggle('hidden', home);
+
+  const tab = store.curTab();
+  document.getElementById('btn-zoom-out').classList.toggle('hidden', !(home && tab.zoomed));
+  document.body.classList.toggle('zoom-mode', home && tab.zoomed);
+
+  // The live sidebar only applies to the Streamers tab.
+  const showSidebar = home && state.activeTab === 'streamers';
+  document.getElementById('sidebar').classList.toggle('hidden', !showSidebar);
 });
 
 // ---- main -> renderer events -------------------------------------
@@ -90,6 +126,9 @@ window.api.on('live:youtube', (payload) => {
 window.api.on('youtube:subs', (p) => store.set({ status: `YouTube: ${p.count} subscriptions cached` }));
 window.api.on('auth:changed', (st) => hydrateAuth(st));
 
+// Keep state.settings in sync so tab-switch background-muting sees live config.
+window.addEventListener('ms:settings-changed', (e) => store.set({ settings: e.detail }));
+
 // ---- boot -----------------------------------------------------------
 async function boot() {
   await store.loadLayout();
@@ -99,6 +138,7 @@ async function boot() {
       window.api.live.snapshot(),
       window.api.settings.get(),
     ]);
+    store.set({ settings: settingsBundle.settings, credentials: settingsBundle.credentials });
     hydrateAuth(authState);
 
     // Seed live lists from cache so the sidebar isn't empty on launch.

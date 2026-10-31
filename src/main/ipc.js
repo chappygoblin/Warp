@@ -102,6 +102,60 @@ function register() {
     youtubeLive: store.get('cache.youtubeLive') || {},
   }));
 
+  // --- YouTube Videos tab --------------------------------------
+  const needGoogle = () => {
+    if (!store.get('tokens.google')) throw new Error('Connect Google first.');
+  };
+
+  ipcMain.handle('youtube:feed', () => {
+    const feed = store.get('cache.youtubeFeed') || { fetchedAt: 0, channels: {} };
+    const ttlMs = Math.max(1, getSettings().youtubeFeedTtlMin || 30) * 60 * 1000;
+    return { ...feed, stale: !feed.fetchedAt || Date.now() - feed.fetchedAt > ttlMs };
+  });
+  ipcMain.handle('youtube:feedRefresh', () => {
+    needGoogle();
+    return poller.ensureFeed(true);
+  });
+  ipcMain.handle('youtube:search', (_e, q) => {
+    needGoogle();
+    return poller.searchVideos(String(q || '').slice(0, 200));
+  });
+  ipcMain.handle('youtube:trending', () => {
+    needGoogle();
+    return poller.trendingVideos();
+  });
+  ipcMain.handle('youtube:videoDetails', (_e, videoId) => {
+    needGoogle();
+    return poller.videoDetails(String(videoId || '').slice(0, 20));
+  });
+  ipcMain.handle('youtube:comments', (_e, videoId, pageToken) => {
+    needGoogle();
+    return poller.videoComments(String(videoId || '').slice(0, 20), pageToken || undefined);
+  });
+  ipcMain.handle('youtube:rate', (_e, videoId, rating) => {
+    needGoogle();
+    return poller.rateVideo(String(videoId || '').slice(0, 20), rating === 'like' ? 'like' : 'none');
+  });
+  ipcMain.handle('youtube:unsubscribe', (_e, channelId) => {
+    needGoogle();
+    return poller.unsubscribeChannel(String(channelId || '').slice(0, 40));
+  });
+
+  // Seen-video tracking (drives the "new" dots). Own store key, capped FIFO.
+  const SEEN_CAP = 4000;
+  ipcMain.handle('youtube:seen', () => store.get('youtubeSeen') || []);
+  ipcMain.handle('youtube:seenAdd', (_e, ids) => {
+    const add = (Array.isArray(ids) ? ids : [ids]).filter((x) => typeof x === 'string' && x);
+    if (!add.length) return store.get('youtubeSeen') || [];
+    const cur = store.get('youtubeSeen') || [];
+    const set = new Set(cur);
+    for (const id of add) set.add(id);
+    let next = [...set];
+    if (next.length > SEEN_CAP) next = next.slice(next.length - SEEN_CAP);
+    store.set('youtubeSeen', next);
+    return next;
+  });
+
   // --- session -------------------------------------------------
   ipcMain.handle('session:clear', async (_e, which) => {
     if (which === 'twitch' || which === 'all') await clearSession(PARTITIONS.twitch);

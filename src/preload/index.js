@@ -44,6 +44,19 @@ contextBridge.exposeInMainWorld('api', {
     refreshSubs: () => ipcRenderer.invoke('live:refreshSubs'),
   },
 
+  youtube: {
+    feed: () => ipcRenderer.invoke('youtube:feed'),
+    refreshFeed: () => ipcRenderer.invoke('youtube:feedRefresh'),
+    search: (q) => ipcRenderer.invoke('youtube:search', q),
+    trending: () => ipcRenderer.invoke('youtube:trending'),
+    videoDetails: (id) => ipcRenderer.invoke('youtube:videoDetails', id),
+    comments: (id, pageToken) => ipcRenderer.invoke('youtube:comments', id, pageToken),
+    rate: (id, rating) => ipcRenderer.invoke('youtube:rate', id, rating),
+    unsubscribe: (channelId) => ipcRenderer.invoke('youtube:unsubscribe', channelId),
+    seen: () => ipcRenderer.invoke('youtube:seen'),
+    seenAdd: (ids) => ipcRenderer.invoke('youtube:seenAdd', ids),
+  },
+
   session: {
     clear: (which) => ipcRenderer.invoke('session:clear', which),
   },

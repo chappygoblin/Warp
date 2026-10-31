@@ -1,6 +1,59 @@
 # MultiStream — Session Resume
 
-Last updated: 2026-08-31. Read this to pick the project back up in a new session.
+Last updated: 2026-09-01. Read this to pick the project back up in a new session.
+
+---
+
+## Newest work: content tabs (CHANGES_5, Phase 1 — infrastructure)
+
+The app is being reorganised around three independent content tabs, each its own
+grid: **Streamers** (today's live-channel grid), **YouTube Videos** (arbitrary
+videos by URL), **Streaming Services** (Netflix / Disney+ / Kick mini-browser
+tiles). See `docs/CHANGES_5.md` and the plan for detail.
+
+- **YouTube Videos tab = channel-grouped list + focused video view (CHANGES_7,
+  done, not user-tested):** supersedes the CHANGES_6 card grid.
+  `src/renderer/ytfeed.js` (rewritten) renders a scrollable `.yt-chan` channel
+  list (avatar/name/newest-date/"new" dot) that expands to 10 `.yt-vid` rows +
+  an Unsubscribe button; Trending/Search are flat `.yt-vid` lists. Clicking a
+  row opens `.yt-video` (own `<webview>` player + collapsible description +
+  collapsible comments + **Like**), `← Back` to the list. No multi-tile grid for
+  this tab (renderer.js skips `createGrid` for `kind==='ytvideos'`).
+  - **OAuth scope bumped to `youtube.force-ssl`** (`src/shared/constants.js`);
+    `tokens.google.scope` stored; `publicAuthState().google.canWrite` gates
+    Like/Unsubscribe. Existing readonly tokens → re-auth needed (Settings hint).
+  - Main: `src/main/media/youtube.js` `fetchSubUploads` now returns
+    `{fetchedAt, channels:{[id]:{title,avatar,newestAt,videos[]}}}` (grouped,
+    ~1 unit/channel, no `videos.list` hydration) + new `videoDetails` /
+    `comments` / `rate` / `unsubscribe`. `poller` passthroughs
+    `videoDetails|videoComments|rateVideo|unsubscribeChannel`. IPC
+    `youtube:videoDetails|comments|rate|unsubscribe|seen|seenAdd`. Store:
+    `cache.youtubeFeed={fetchedAt,channels:{}}`, new `youtubeSeen:[]` (FIFO 4000,
+    drives "new" dots). Settings: `youtubeFeedPerChannel` default 10, removed
+    `youtubeFeedMax`.
+- **Phase 1 (done, not yet user-tested):** tab bar + one live `grid-pane` per
+  tab; per-tab state (`state.tabs[id]`, `state.activeTab`) in
+  `src/renderer/state.js`; per-tab zoom (`zoom.js` → `store.curTab()`);
+  background-tab auto-mute with `muteMemory` restore, gated by the new
+  `backgroundTabsMuted` setting (default on); inactive panes hidden with
+  `visibility:hidden`, **never `display:none`**, so background streams keep
+  playing (muted); Settings reorganised into General + one section per tab;
+  credential fields + connected-identity masked with a Show/Hide toggle
+  (`revealed` Set in `settings.js`) — cosmetic only, `multistream.json` stays
+  plaintext. `tileId()` now takes a leading `tabId`; ids are `"<tab>:<plat>:<ch>"`.
+  Old flat `layout` is migrated into the Streamers tab by `loadLayout`.
+  YouTube Videos tab = minimal add-by-URL; Streaming Services tab = placeholder.
+- **Phase 2 (TODO):** real Streaming Services web tiles — full-page `<webview>`
+  mini-browsers, `persist:services` partition, per-partition relaxation of the
+  `hostAllowed()` / `will-attach-webview` allowlist in `src/main/index.js`
+  (Twitch/YouTube partitions stay locked).
+- **Phase 3 (TODO):** swap `electron` → `@castlabs/electron-releases` (+ VMP
+  signing via castlabs EVS) so Widevine DRM works and Netflix/Disney+/Hulu play.
+  Update `electron-builder.yml`, `docs/SETUP.md`, security-model docs. ToS-grey.
+
+Decisions locked with the user: credentials stay **global per provider** (one
+Twitch app, one Google client), surfaced per tab; Services tab **will** use the
+castlabs Widevine build.
 
 ---
 

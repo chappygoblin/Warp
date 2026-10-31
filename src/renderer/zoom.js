@@ -1,13 +1,14 @@
 // Zoom in / zoom out with full state memory (BUILD_SPEC 3.6).
+// Operates on the active content tab (store.curTab()).
 
 import store from './state.js';
 
 export function initZoom() {
   window.addEventListener('ms:zoom-toggle', (e) => {
     const id = e.detail && e.detail.id;
-    const s = store.get();
-    if (s.zoomed && s.focusId === id) zoomOut();
-    else if (s.zoomed) switchZoom(id);
+    const tab = store.curTab();
+    if (tab.zoomed && tab.focusId === id) zoomOut();
+    else if (tab.zoomed) switchZoom(id);
     else zoomIn(id);
   });
 
@@ -16,70 +17,74 @@ export function initZoom() {
   // Quick zoom-switch from the sidebar while zoomed.
   window.addEventListener('ms:zoom-to', (e) => {
     const id = e.detail && e.detail.id;
-    const s = store.get();
+    const tab = store.curTab();
     if (!id) return;
-    if (s.zoomed) switchZoom(id);
+    if (tab.zoomed) switchZoom(id);
     else zoomIn(id);
   });
 
   // Esc leaves zoom mode.
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && store.get().zoomed) zoomOut();
+    if (e.key === 'Escape' && store.curTab().zoomed) zoomOut();
   });
 }
 
 function snapshot() {
-  const s = store.get();
+  const tab = store.curTab();
   return {
-    tiles: s.tiles.map((t) => ({ id: t.id, platform: t.platform, channel: t.channel, muted: !!t.muted })),
-    focusId: s.focusId || null,
+    tiles: tab.tiles.map((t) => ({ id: t.id, platform: t.platform, channel: t.channel, muted: !!t.muted })),
+    focusId: tab.focusId || null,
   };
 }
 
 function zoomIn(id) {
-  const s = store.get();
-  const tile = s.tiles.find((t) => t.id === id);
+  const tab = store.curTab();
+  const tile = tab.tiles.find((t) => t.id === id);
   if (!tile) return;
 
   // Snapshot BEFORE any mutation.
   const snap = snapshot();
 
   // Focused tile unmuted; every other tile muted.
-  for (const t of s.tiles) t.muted = t.id !== id;
+  for (const t of tab.tiles) t.muted = t.id !== id;
 
-  store.set({ zoomed: true, focusId: id, zoomSnapshot: snap });
+  tab.zoomed = true;
+  tab.focusId = id;
+  tab.zoomSnapshot = snap;
+  store.emit();
   store.persistLayout();
   setStatus(`Zoomed into ${tile.name || tile.channel}`);
 }
 
 function switchZoom(id) {
-  const s = store.get();
-  const tile = s.tiles.find((t) => t.id === id);
+  const tab = store.curTab();
+  const tile = tab.tiles.find((t) => t.id === id);
   if (!tile) return;
   // Keep the ORIGINAL snapshot; just move focus + re-derive mutes.
-  for (const t of s.tiles) t.muted = t.id !== id;
-  store.set({ zoomed: true, focusId: id });
+  for (const t of tab.tiles) t.muted = t.id !== id;
+  tab.zoomed = true;
+  tab.focusId = id;
+  store.emit();
   store.persistLayout();
   setStatus(`Zoomed into ${tile.name || tile.channel}`);
 }
 
 function zoomOut() {
-  const s = store.get();
-  const snap = s.zoomSnapshot;
+  const tab = store.curTab();
+  const snap = tab.zoomSnapshot;
   if (snap && Array.isArray(snap.tiles)) {
     // Restore exact per-tile mute states for tiles that still exist.
     const muteById = new Map(snap.tiles.map((t) => [t.id, t.muted]));
-    for (const t of s.tiles) {
+    for (const t of tab.tiles) {
       if (muteById.has(t.id)) t.muted = !!muteById.get(t.id);
     }
-    store.set({
-      zoomed: false,
-      focusId: snap.focusId && s.tiles.some((t) => t.id === snap.focusId) ? snap.focusId : null,
-      zoomSnapshot: null,
-    });
+    tab.focusId = snap.focusId && tab.tiles.some((t) => t.id === snap.focusId) ? snap.focusId : null;
   } else {
-    store.set({ zoomed: false, focusId: null, zoomSnapshot: null });
+    tab.focusId = null;
   }
+  tab.zoomed = false;
+  tab.zoomSnapshot = null;
+  store.emit();
   store.persistLayout();
   setStatus('Zoomed out — layout restored');
 }

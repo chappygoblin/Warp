@@ -13,19 +13,24 @@ const store = new Store({
     },
     tokens: {
       twitch: null, // { accessToken, expiresAt, userId, login, displayName }
-      google: null, // { accessToken, refreshToken, expiresAt, channelTitle }
+      google: null, // { accessToken, refreshToken, expiresAt, scope, channelTitle }
     },
     settings: { ...DEFAULT_SETTINGS },
     cache: {
       youtubeSubs: null, // { fetchedAt, items: [{ channelId, title, thumbnail }] }
       youtubeLive: {}, // { [channelId]: { live, videoId, title, checkedAt, stale, etag } }
       twitchLive: [], // last known followed-live array
+      // YouTube Videos tab feed, grouped by channel:
+      // { fetchedAt, channels: { [channelId]: { channelId, title, avatar, newestAt, videos:[{videoId,title,publishedAt,thumbnail}] } } }
+      youtubeFeed: { fetchedAt: 0, channels: {} },
     },
+    youtubeSeen: [], // videoIds the user has opened (FIFO, capped) — drives the "new" dots
     layout: {
-      tiles: [], // [{ id, platform, channel, title, muted }]
-      zoomed: false,
-      focusId: null,
-      zoomSnapshot: null, // { tiles: [{ id, platform, channel, muted }], focusId }
+      // Per content tab: { tiles:[{id,platform,channel,name,title,muted}],
+      //   zoomed, focusId, zoomSnapshot, muteMemory }. The renderer owns this
+      //   shape (src/renderer/state.js) and migrates the pre-tabs flat layout.
+      activeTab: 'streamers',
+      tabs: {},
     },
     windowBounds: { width: 1600, height: 900, x: undefined, y: undefined, maximized: false },
     misc: { pointsAckShown: false },

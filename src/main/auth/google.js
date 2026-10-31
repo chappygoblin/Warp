@@ -133,6 +133,7 @@ async function authorize({ clientId, clientSecret }) {
     accessToken: tok.access_token,
     refreshToken: tok.refresh_token || null,
     expiresAt: Date.now() + (tok.expires_in || 3600) * 1000,
+    scope: tok.scope || GOOGLE_SCOPES.join(' '), // granted scopes — gates Like / Unsubscribe
     channelTitle: null,
   };
   try {

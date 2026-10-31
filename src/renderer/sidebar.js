@@ -1,21 +1,25 @@
 // Live-channels sidebar: every currently-live followed Twitch + subscribed
 // YouTube channel. Click a row to add/remove its tile; while zoomed, click to
-// quick-switch focus.
+// quick-switch focus. Only meaningful for the Streamers tab — renderer.js hides
+// the sidebar element on the other tabs.
 
 import store from './state.js';
 import { tileId } from '../shared/layout.js';
+
+const TAB = 'streamers';
 
 export function createSidebar(rootEl) {
   store.subscribe(render);
 
   function render(state) {
+    const stab = store.tabState(TAB);
     const live = [
       ...state.liveTwitch.map((x) => ({ ...x, platform: 'twitch' })),
       ...state.liveYouTube.map((x) => ({ ...x, platform: 'youtube' })),
     ];
     live.sort((a, b) => (b.viewers || 0) - (a.viewers || 0) || (a.name || '').localeCompare(b.name || ''));
 
-    const activeIds = new Set(state.tiles.map((t) => t.id));
+    const activeIds = new Set(stab.tiles.map((t) => t.id));
 
     const header = `
       <div class="side-head">
@@ -47,7 +51,7 @@ export function createSidebar(rootEl) {
       '<ul class="side-list">' +
       live
         .map((c) => {
-          const id = tileId(c.platform, c.channel);
+          const id = tileId(TAB, c.platform, c.channel);
           const active = activeIds.has(id);
           return `<li class="side-item ${active ? 'active' : ''}" data-id="${esc(id)}"
                 data-platform="${c.platform}" data-channel="${esc(c.channel)}"
@@ -80,16 +84,16 @@ export function createSidebar(rootEl) {
     rootEl.querySelectorAll('.side-item').forEach((li) => {
       const d = li.dataset;
       const openOrToggle = (forceToggle) => {
-        const s = store.get();
-        const has = s.tiles.some((t) => t.id === d.id);
-        if (s.zoomed && has && !forceToggle) {
+        const t = store.tabState(TAB);
+        const has = t.tiles.some((x) => x.id === d.id);
+        if (t.zoomed && has && !forceToggle) {
           window.dispatchEvent(new CustomEvent('ms:zoom-to', { detail: { id: d.id } }));
           return;
         }
         if (has) store.removeTile(d.id);
         else {
-          store.addTile({ platform: d.platform, channel: d.channel, name: d.name, title: d.title });
-          if (s.zoomed) window.dispatchEvent(new CustomEvent('ms:zoom-to', { detail: { id: d.id } }));
+          store.addTile({ tabId: TAB, platform: d.platform, channel: d.channel, name: d.name, title: d.title });
+          if (t.zoomed) window.dispatchEvent(new CustomEvent('ms:zoom-to', { detail: { id: d.id } }));
         }
       };
       li.addEventListener('click', (e) => {

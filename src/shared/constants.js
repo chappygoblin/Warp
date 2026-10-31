@@ -15,7 +15,12 @@ const TWITCH_SCOPES = ['user:read:follows'];
 const RENDERER_PORT = 47823;
 const RENDERER_ORIGIN = `http://localhost:${RENDERER_PORT}`;
 
-const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/youtube.readonly'];
+// youtube.force-ssl is a superset of youtube.readonly (it also allows
+// videos.rate and subscriptions.delete, which the YouTube Videos tab uses for
+// Like and Unsubscribe). Changing this requires the user to re-authenticate and
+// to add the scope on the OAuth consent screen (see docs/SETUP.md).
+const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/youtube.force-ssl'];
+const GOOGLE_WRITE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 
 const DEFAULT_SETTINGS = {
   twitchPollSec: 90,
@@ -28,6 +33,11 @@ const DEFAULT_SETTINGS = {
   channelPointsPerChannel: {}, // { 'twitchlogin': false } — absent means follow global
   startOnLogin: false,
   pointsAckShown: false,
+  backgroundTabsMuted: true, // muting inactive content tabs on switch (with mute-memory restore)
+  ytAutoplay: true, // YouTube Videos tab: autoplay new tiles
+  ytStartMuted: false, // YouTube Videos tab: open new tiles muted
+  youtubeFeedPerChannel: 10, // YouTube Videos feed: recent uploads kept per subscribed channel
+  youtubeFeedTtlMin: 30, // feed: minutes before a cached feed is considered stale
 };
 
 const PARTITIONS = {
@@ -66,6 +76,7 @@ module.exports = {
   RENDERER_PORT,
   RENDERER_ORIGIN,
   GOOGLE_SCOPES,
+  GOOGLE_WRITE_SCOPE,
   DEFAULT_SETTINGS,
   PARTITIONS,
   ALLOWED_WEBVIEW_HOSTS,

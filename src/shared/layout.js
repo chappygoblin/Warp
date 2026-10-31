@@ -19,7 +19,19 @@ export function gridShape(n) {
   return { cols, rows };
 }
 
-// A stable id for a tile from its platform + channel key.
-export function tileId(platform, channel) {
-  return `${platform}:${channel}`;
+// A stable id for a tile, namespaced by its content tab so the same channel can
+// live in more than one tab without an id collision.
+export function tileId(tabId, platform, channel) {
+  return `${tabId}:${platform}:${channel}`;
 }
+
+// The content tabs. `kind` drives what a tab's grid renders:
+//   streamers — live Twitch/YouTube channels + hidden channel-point miners (today's grid)
+//   ytvideos  — arbitrary YouTube videos added by URL/id
+//   web       — full-page mini-browser tiles (Phase 2)
+export const TABS = [
+  { id: 'streamers', label: 'Streamers', kind: 'streamers' },
+  { id: 'ytvideos', label: 'YouTube Videos', kind: 'ytvideos' },
+  { id: 'services', label: 'Streaming Services', kind: 'web' },
+];
+export const DEFAULT_TAB = 'streamers';

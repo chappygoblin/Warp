@@ -29,8 +29,19 @@ On first launch, open **Settings** and:
 
 ## Using it
 
-- **Sidebar** — live Twitch (followed) + YouTube (subscribed) channels. Click to
-  add/remove a tile. `↻` forces a poll.
+- **Tabs** — the top bar has three content tabs, each its own independent grid:
+  **Streamers** (live followed/subscribed channels), **YouTube Videos** (a
+  scrollable list of your subscriptions **grouped by channel** — expand a channel
+  for its 10 latest uploads, with "new" dots for anything unseen and an
+  Unsubscribe button; plus Trending and search. Click a video for a focused view:
+  player + collapsible description + collapsible comments + Like), **Streaming
+  Services** (Netflix / Kick / … — in progress). Switching
+  tabs mutes the tiles in the tab you left and restores
+  their mute states when you come back; turn this off in **Settings → General →
+  "Mute a tab's tiles while it is in the background"**. Background tabs keep
+  playing, just silenced.
+- **Sidebar** (Streamers tab) — live Twitch (followed) + YouTube (subscribed)
+  channels. Click to add/remove a tile. `↻` forces a poll.
 - **Tiles** — each shows a clean **embed player** (`player.twitch.tv` /
   `youtube-nocookie` embed), no site chrome. Chrome bar has chat toggle, mute,
   zoom, close. Drag a tile onto another to reorder. Double-click the video to
@@ -49,9 +60,11 @@ On first launch, open **Settings** and:
   toggle + per-live-channel toggles in Settings. A one-time notice explains the
   ToS grey area on first run. The `+N` on a tile is that channel's session
   claim count.
-- **Persistence** — active grid + order, per-tile mute, last zoom snapshot,
-  window bounds, tokens and caches all persist via `electron-store`
-  (`%APPDATA%\multistream\multistream.json`).
+- **Persistence** — active tab, each tab's tiles + order, per-tile mute, last
+  zoom snapshot, window bounds, tokens and caches all persist via `electron-store`
+  (`%APPDATA%\multistream\multistream.json`). Credentials shown in Settings are
+  masked by default (eye/Show toggle to reveal) — the on-disk file is still
+  plaintext, so this is only screen-share protection.
 
 ## Build installers
 

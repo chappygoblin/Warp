@@ -1,6 +1,14 @@
-// Settings screen: credentials, intervals, toggles, exclude list, sessions, reset.
+// Settings screen — General + one section per content tab.
+// Credentials are global per provider (one Twitch app, one Google OAuth client);
+// each tab's section surfaces the connect/login controls it needs. Secret fields
+// (client ids, client secret, connected identity) render masked with an eye
+// toggle — this is screen-share / screenshot protection only; the on-disk
+// multistream.json is plaintext.
 
 import store from './state.js';
+
+// Field ids the user has chosen to reveal this session (survives repaints).
+const revealed = new Set();
 
 export function createSettings(rootEl) {
   let data = null; // { settings, credentials, defaults }
@@ -14,7 +22,6 @@ export function createSettings(rootEl) {
     if (isSettings && !shown) refresh(); // repaint only on entering the view
     shown = isSettings;
   });
-  // Manual repaint hook (used after auth changes etc.)
   window.addEventListener('ms:settings-repaint', () => {
     if (store.get().view === 'settings') refresh();
   });
@@ -28,28 +35,58 @@ export function createSettings(rootEl) {
     paint();
   }
 
-  function paint() {
-    const s = data.settings;
-    const c = data.credentials;
-    const auth = store.get().auth;
+  // ---- small markup helpers ----------------------------------------
+  function secretInput(id, value) {
+    const type = revealed.has(id) ? 'text' : 'password';
+    return `<div class="secret-row">
+      <input type="${type}" id="${id}" value="${esc(value)}" autocomplete="off" spellcheck="false"/>
+      <button type="button" class="eye-btn" data-eye="${id}" title="Show / hide">${revealed.has(id) ? 'Hide' : 'Show'}</button>
+    </div>`;
+  }
+  function revealText(id, text) {
+    const t = text || '';
+    return `<span class="reveal-inline">
+      <span data-secret="${id}">${revealed.has(id) ? esc(t) : '••••••••'}</span>
+      <button type="button" class="eye-btn" data-eye-text="${id}" data-text="${esc(t)}">${revealed.has(id) ? 'Hide' : 'Show'}</button>
+    </span>`;
+  }
 
-    rootEl.innerHTML = `
-    <div class="settings-wrap">
-      <h2>Settings</h2>
+  function twitchStatus(auth) {
+    if (!auth.twitch) return 'Not connected';
+    if (auth.twitch.expired) return '<span class="err">Session expired — click Re-authenticate</span>';
+    return 'Connected as ' + revealText('tw-id', auth.twitch.displayName || auth.twitch.login);
+  }
+  function googleStatus(auth) {
+    if (!auth.google) return 'Not connected';
+    const title = auth.google.channelTitle ? ' — ' + revealText('gg-id', auth.google.channelTitle) : '';
+    return 'Connected' + title;
+  }
 
+  // ---- sections --------------------------------------------------
+  function sectionGeneral(s) {
+    return `
       <section>
-        <h3>Accounts</h3>
+        <h3>General</h3>
+        <label class="chk"><input type="checkbox" id="s-bg-mute" ${s.backgroundTabsMuted !== false ? 'checked' : ''}/>
+          Mute a tab's tiles while it is in the background (restored when you return)</label>
+        <label class="chk"><input type="checkbox" id="s-login" ${s.startOnLogin ? 'checked' : ''}/> Start MultiStream on Windows login</label>
+        <div class="btns">
+          <button id="clear-tw">Clear Twitch session</button>
+          <button id="clear-yt">Clear YouTube session</button>
+          <button id="factory" class="danger">Factory reset (wipe all data)</button>
+        </div>
+        <div class="muted small">App v${esc(appInfo.version)} · logs: <code>${esc(appInfo.logDir || 'n/a')}</code></div>
+      </section>`;
+  }
+
+  function sectionStreamers(s, c, auth) {
+    return `
+      <section>
+        <h3>Streamers tab</h3>
+        <p class="muted small">Live Twitch (followed) and YouTube (subscribed) channels.</p>
+
         <div class="row">
-          <div>
-            <strong>Twitch</strong>
-            <div class="muted">${
-              auth.twitch
-                ? auth.twitch.expired
-                  ? '<span class="err">Session expired — click Re-authenticate</span>'
-                  : 'Connected as ' + esc(auth.twitch.displayName || auth.twitch.login)
-                : 'Not connected'
-            }</div>
-          </div>
+          <div><strong>Twitch</strong><div class="muted">${twitchStatus(auth)}</div></div>
           <div class="btns">
             <button id="tw-login">${auth.twitch ? 'Re-authenticate' : 'Connect Twitch'}</button>
             <button id="tw-out" ${auth.twitch ? '' : 'disabled'}>Sign out</button>
@@ -57,36 +94,25 @@ export function createSettings(rootEl) {
           </div>
         </div>
         <div class="row">
-          <div>
-            <strong>YouTube / Google</strong>
-            <div class="muted">${auth.google ? 'Connected' + (auth.google.channelTitle ? ' — ' + esc(auth.google.channelTitle) : '') : 'Not connected'}</div>
-          </div>
+          <div><strong>YouTube / Google</strong><div class="muted">${googleStatus(auth)}</div></div>
           <div class="btns">
             <button id="gg-login">${auth.google ? 'Re-authenticate' : 'Connect Google'}</button>
             <button id="gg-out" ${auth.google ? '' : 'disabled'}>Sign out</button>
             <label class="chk"><input type="checkbox" id="gg-clear"/> also clear session</label>
           </div>
         </div>
-      </section>
 
-      <section>
-        <h3>Credentials</h3>
-        <p class="muted">See <a href="#" id="open-setup">docs/SETUP.md</a> for how to create these. Nothing is sent anywhere except Twitch / Google.</p>
-        <label>Twitch Client ID
-          <input type="text" id="c-tw-id" value="${esc(c.twitchClientId)}" autocomplete="off" spellcheck="false"/>
-        </label>
+        <h4>Credentials</h4>
+        <p class="muted small">See <a href="#" id="open-setup">docs/SETUP.md</a> for how to create these.
+          Stored locally in <code>multistream.json</code>; masking here is for screen-sharing only.</p>
+        <label>Twitch Client ID ${secretInput('c-tw-id', c.twitchClientId)}</label>
         <div class="muted small">Redirect URL to register in the Twitch app: <code>${esc(appInfo.twitchRedirectUri)}</code></div>
-        <label>Google OAuth Client ID
-          <input type="text" id="c-gg-id" value="${esc(c.googleClientId)}" autocomplete="off" spellcheck="false"/>
-        </label>
+        <label>Google OAuth Client ID ${secretInput('c-gg-id', c.googleClientId)}</label>
         <label>Google Client Secret <span class="muted small">(desktop client — not confidential)</span>
-          <input type="text" id="c-gg-secret" value="${esc(c.googleClientSecret)}" autocomplete="off" spellcheck="false"/>
-        </label>
+          ${secretInput('c-gg-secret', c.googleClientSecret)}</label>
         <button id="save-creds">Save credentials</button>
-      </section>
 
-      <section>
-        <h3>Polling</h3>
+        <h4>Polling</h4>
         <label>Twitch poll interval (seconds)
           <input type="number" id="s-tw-poll" min="30" max="900" value="${s.twitchPollSec}"/>
         </label>
@@ -101,38 +127,100 @@ export function createSettings(rootEl) {
         <div class="muted small" id="quota-note"></div>
         <button id="refresh-subs">Refresh subscriptions now</button>
         <span class="muted small">${subs.items.length} cached subs${subs.fetchedAt ? ', updated ' + timeAgo(subs.fetchedAt) : ''}</span>
-      </section>
 
-      <section>
-        <h3>Channel points (Twitch)</h3>
+        <h4>Channel points (Twitch)</h4>
         <label class="chk"><input type="checkbox" id="s-cp" ${s.channelPointsGlobal ? 'checked' : ''}/>
           Auto-collect channel points in Twitch tiles (global)</label>
-        <p class="muted small">This automates clicks in Twitch's site and is a personal-use grey area under Twitch's ToS. Toggle off any time. Per-channel toggles live on each tile's context (grid).</p>
+        <p class="muted small">Automates clicks in Twitch's site — a personal-use grey area under Twitch's ToS. Toggle off any time.</p>
         <div id="cp-per"></div>
-      </section>
 
-      <section>
-        <h3>YouTube exclude list</h3>
-        <p class="muted small">Channels here are skipped in the live sweep. Useful when you follow hundreds.</p>
+        <h4>YouTube exclude list</h4>
+        <p class="muted small">Channels here are skipped in the live sweep.</p>
         <div id="excl-list"></div>
-      </section>
+      </section>`;
+  }
 
+  function sectionYouTubeVideos(s, auth) {
+    const canWrite = !!(auth.google && auth.google.canWrite);
+    return `
       <section>
-        <h3>System</h3>
-        <label class="chk"><input type="checkbox" id="s-login" ${s.startOnLogin ? 'checked' : ''}/> Start MultiStream on Windows login</label>
-        <div class="btns">
-          <button id="clear-tw">Clear Twitch session</button>
-          <button id="clear-yt">Clear YouTube session</button>
-          <button id="factory" class="danger">Factory reset (wipe all data)</button>
+        <h3>YouTube Videos tab</h3>
+        <p class="muted small">Browse recent uploads from your subscriptions (grouped by channel),
+          Trending, or a search — then open a video with its description and comments.
+          Shares the Google connection with the Streamers tab.</p>
+        <div class="row">
+          <div><strong>Google</strong><div class="muted">${
+            auth.google
+              ? 'Connected' + (canWrite ? '' : ' — <span class="err">read-only</span>')
+              : 'Not connected'
+          }</div></div>
+          <div class="btns">
+            <button id="gg-login2">${auth.google ? 'Re-authenticate' : 'Connect Google'}</button>
+          </div>
         </div>
-        <div class="muted small">App v${esc(appInfo.version)} · logs: <code>${esc(appInfo.logDir || 'n/a')}</code></div>
-      </section>
+        ${
+          auth.google && !canWrite
+            ? '<p class="muted small">Like and Unsubscribe need write access. Click <strong>Re-authenticate</strong> and approve the new permission (also add the <code>youtube.force-ssl</code> scope on your OAuth consent screen — see docs/SETUP.md).</p>'
+            : ''
+        }
+        <label class="chk"><input type="checkbox" id="s-yt-startmuted" ${s.ytStartMuted ? 'checked' : ''}/> Open videos muted</label>
+
+        <h4>Feed</h4>
+        <label>Recent uploads kept per subscribed channel
+          <input type="number" id="s-yt-feed-per" min="3" max="15" value="${s.youtubeFeedPerChannel ?? 10}"/>
+        </label>
+        <button id="yt-feed-refresh">Refresh feed now</button>
+        <div class="muted small" id="yt-feed-note"></div>
+      </section>`;
+  }
+
+  function sectionServices() {
+    return `
+      <section>
+        <h3>Streaming Services tab</h3>
+        <p class="muted small">Full-page tiles for Netflix, Disney+, Hulu, Kick, etc. — each a
+          mini-browser you log into directly.</p>
+        <p class="muted small"><strong>Coming in the next update.</strong> Paid DRM services need the
+          Widevine runtime, which is being wired up separately. Embedding some of these services may
+          also breach their Terms of Service — use for personal viewing only.</p>
+      </section>`;
+  }
+
+  function paint() {
+    const s = data.settings;
+    const c = data.credentials;
+    const auth = store.get().auth;
+
+    rootEl.innerHTML = `
+    <div class="settings-wrap">
+      <h2>Settings</h2>
+      ${sectionGeneral(s)}
+      ${sectionStreamers(s, c, auth)}
+      ${sectionYouTubeVideos(s, auth)}
+      ${sectionServices()}
     </div>`;
 
     wire();
     paintExclude();
     paintQuota();
     paintPerChannel();
+    paintFeedNote();
+  }
+
+  async function paintFeedNote() {
+    const el = rootEl.querySelector('#yt-feed-note');
+    if (!el) return;
+    const nSubs = Math.max(0, subs.items.length - (data.settings.youtubeExclude || []).length);
+    const est = Math.max(1, nSubs); // ~1 unit per subscribed channel
+    let updated = 'never';
+    try {
+      const feed = await window.api.youtube.feed();
+      const nCh = feed && feed.channels ? Object.keys(feed.channels).length : 0;
+      if (feed && feed.fetchedAt) updated = timeAgo(feed.fetchedAt) + (feed.stale ? ' (stale)' : '');
+      el.textContent = `Feed: ${nCh} channels, updated ${updated}. A refresh costs ~${est} API units.`;
+    } catch (_) {
+      el.textContent = `A feed refresh costs ~${est} API units. Connect Google to load it.`;
+    }
   }
 
   function paintQuota() {
@@ -219,20 +307,46 @@ export function createSettings(rootEl) {
       }
     };
 
-    $('#open-setup').addEventListener('click', (e) => {
-      e.preventDefault();
-      alert(
-        'See docs/SETUP.md in the app folder for step-by-step instructions:\n\n' +
-          '1. Twitch: create an app at dev.twitch.tv/console/apps, OAuth type "Public",\n' +
-          '   add the redirect URL shown below, scope user:read:follows, copy the Client ID.\n' +
-          '2. Google: create a "Desktop app" OAuth client at console.cloud.google.com,\n' +
-          '   enable "YouTube Data API v3", scope youtube.readonly, copy Client ID + secret.\n' +
-          'Paste all values above and click "Save credentials".',
-      );
+    // eye toggles — flip in place, no repaint (keeps focus + typed value)
+    rootEl.querySelectorAll('[data-eye]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.eye;
+        const input = rootEl.querySelector('#' + CSS.escape(id));
+        if (!input) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        if (show) revealed.add(id);
+        else revealed.delete(id);
+        btn.textContent = show ? 'Hide' : 'Show';
+      });
+    });
+    rootEl.querySelectorAll('[data-eye-text]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.eyeText;
+        const span = rootEl.querySelector(`[data-secret="${CSS.escape(id)}"]`);
+        if (!span) return;
+        const show = !revealed.has(id);
+        if (show) revealed.add(id);
+        else revealed.delete(id);
+        span.textContent = show ? btn.dataset.text || '' : '••••••••';
+        btn.textContent = show ? 'Hide' : 'Show';
+      });
     });
 
-    // Connect implies Save: persist whatever is currently typed in the
-    // credential fields before kicking off an OAuth flow.
+    const setup = $('#open-setup');
+    if (setup)
+      setup.addEventListener('click', (e) => {
+        e.preventDefault();
+        alert(
+          'See docs/SETUP.md in the app folder for step-by-step instructions:\n\n' +
+            '1. Twitch: create an app at dev.twitch.tv/console/apps, OAuth type "Public",\n' +
+            '   add the redirect URL shown below, scope user:read:follows, copy the Client ID.\n' +
+            '2. Google: create a "Desktop app" OAuth client at console.cloud.google.com,\n' +
+            '   enable "YouTube Data API v3", scope youtube.readonly, copy Client ID + secret.\n' +
+            'Paste all values above and click "Save credentials".',
+        );
+      });
+
     const persistCredsFromInputs = async () => {
       data.credentials = await window.api.settings.setCredentials({
         twitchClientId: $('#c-tw-id').value,
@@ -250,24 +364,20 @@ export function createSettings(rootEl) {
           alert('Enter your Twitch Client ID above first (see docs/SETUP.md).');
           return;
         }
-        const st = await window.api.auth.twitchLogin();
-        applyAuth(st);
+        applyAuth(await window.api.auth.twitchLogin());
       }),
     );
-    $('#gg-login').addEventListener(
-      'click',
-      busy(async () => {
-        const creds = await persistCredsFromInputs();
-        if (!creds.googleClientId || !creds.googleClientSecret) {
-          alert(
-            'Enter your Google OAuth Client ID and Client Secret above first (see docs/SETUP.md).',
-          );
-          return;
-        }
-        const st = await window.api.auth.googleLogin();
-        applyAuth(st);
-      }),
-    );
+    const ggLogin = busy(async () => {
+      const creds = await persistCredsFromInputs();
+      if (!creds.googleClientId || !creds.googleClientSecret) {
+        alert('Enter your Google OAuth Client ID and Client Secret in the Streamers tab section first (see docs/SETUP.md).');
+        return;
+      }
+      applyAuth(await window.api.auth.googleLogin());
+    });
+    $('#gg-login').addEventListener('click', ggLogin);
+    if ($('#gg-login2')) $('#gg-login2').addEventListener('click', ggLogin);
+
     $('#tw-out').addEventListener(
       'click',
       busy(async () => applyAuth(await window.api.auth.signout('twitch', $('#tw-clear').checked))),
@@ -298,15 +408,42 @@ export function createSettings(rootEl) {
     num('#s-yt-sweep', 'youtubeSweepSec', 60, 1800);
     num('#s-yt-conc', 'youtubeConcurrency', 1, 16);
 
-    $('#s-yt-fallback').addEventListener('change', async (e) => {
-      data.settings = await window.api.settings.update({ youtubeSearchFallback: e.target.checked });
-      paintQuota();
-      emitSettings();
-    });
-    $('#s-cp').addEventListener('change', async (e) => {
-      data.settings = await window.api.settings.update({ channelPointsGlobal: e.target.checked });
-      emitSettings();
-    });
+    const numFeed = (id, key, min, max) =>
+      $(id).addEventListener('change', async () => {
+        let v = parseInt($(id).value, 10);
+        if (isNaN(v)) return;
+        v = Math.min(max, Math.max(min, v));
+        data.settings = await window.api.settings.update({ [key]: v });
+        paintFeedNote();
+        emitSettings();
+      });
+    numFeed('#s-yt-feed-per', 'youtubeFeedPerChannel', 3, 15);
+    $('#yt-feed-refresh').addEventListener(
+      'click',
+      busy(async () => {
+        store.set({ status: 'Refreshing YouTube feed…' });
+        try {
+          const r = await window.api.youtube.refreshFeed();
+          const n = r && r.channels ? Object.keys(r.channels).length : 0;
+          store.set({ status: `YouTube feed refreshed (${n} channels)` });
+        } catch (e) {
+          store.set({ status: '' });
+          alert((e && e.message) || String(e));
+        }
+        paintFeedNote();
+      }),
+    );
+
+    const chk = (id, key, after) =>
+      $(id).addEventListener('change', async (e) => {
+        data.settings = await window.api.settings.update({ [key]: e.target.checked });
+        if (after) after();
+        emitSettings();
+      });
+    chk('#s-yt-fallback', 'youtubeSearchFallback', paintQuota);
+    chk('#s-cp', 'channelPointsGlobal');
+    chk('#s-bg-mute', 'backgroundTabsMuted');
+    chk('#s-yt-startmuted', 'ytStartMuted');
     $('#s-login').addEventListener('change', async (e) => {
       data.settings = await window.api.settings.update({ startOnLogin: e.target.checked });
     });

@@ -45,10 +45,11 @@ Scope requested: **`user:read:follows`** (read the list of channels you follow).
 1. **APIs & Services → OAuth consent screen**.
 2. User type: **External**, click **Create**.
 3. App name `MultiStream`, your email for support + developer contact. Save.
-4. **Scopes** step: click **Add or Remove Scopes**, filter for
-   `youtube.readonly`, tick
-   `https://www.googleapis.com/auth/youtube.readonly`, **Update**, **Save and
-   continue**.
+4. **Scopes** step: click **Add or Remove Scopes**, filter for `youtube`, tick
+   `https://www.googleapis.com/auth/youtube.force-ssl`, **Update**, **Save and
+   continue**. *(This is a sensitive scope — it covers reading your
+   subscriptions/uploads/comments **and** the Like + Unsubscribe actions in the
+   YouTube Videos tab. Personal "Testing" use does not need verification.)*
 5. **Test users** step: click **Add Users**, add the Google account whose
    subscriptions you want to read. Save and continue.
    *(While the app is in "Testing" this is required. You do not need to publish
@@ -64,12 +65,16 @@ Scope requested: **`user:read:follows`** (read the list of channels you follow).
      endpoint.
 4. In MultiStream: **Settings → Credentials**, paste **Google OAuth Client ID**
    and **Google Client Secret**, click **Save credentials**.
-5. Click **Connect Google**. Approve the `youtube.readonly` scope in the window
-   that opens. It closes itself; Settings shows *Connected*.
+5. Click **Connect Google**. Approve the requested permission in the window that
+   opens (it lists managing your account / rating videos — that is the
+   `youtube.force-ssl` scope). It closes itself; Settings shows *Connected*.
 6. Click **Refresh subscriptions now** (or wait for the first sweep). Your
    subscriptions are cached for 24h; the exclude list then populates.
 
-Scope requested: **`https://www.googleapis.com/auth/youtube.readonly`**.
+Scope requested: **`https://www.googleapis.com/auth/youtube.force-ssl`** (read
+subscriptions/uploads/comments + Like + Unsubscribe). If you set the app up
+before this scope was added, open **Settings → YouTube Videos → Re-authenticate**
+and also add the scope on the consent screen (step 2b.4) first.
 
 ---
 
@@ -84,6 +89,14 @@ Scope requested: **`https://www.googleapis.com/auth/youtube.readonly`**.
   default.
 - **Exclude list:** Settings → *YouTube exclude list* — tick channels to skip in
   the sweep if you subscribe to hundreds.
+
+## 3b. YouTube Videos tab quota
+
+The browse feed pulls each subscribed channel's recent uploads: **~1 unit per
+channel** per refresh (TTL 30 min; also a manual "Refresh feed now"). Opening a
+video costs ~2 (details + your like status), each page of comments 1, a **Like**
+50, an **Unsubscribe** ~51, Trending 1, a search ~101. All well under the
+10,000/day default; Settings shows the feed estimate.
 
 ---
 
