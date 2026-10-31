@@ -1,0 +1,67 @@
+:root {
+  --bg: #0b0d12;
+  --panel: #12151d;
+  --line: #222734;
+  --text: #e8eaf0;
+  --dim: #a3a9b8;
+  --faint: #6c7385;
+  --accent: #50a0ff;
+  --accent-line: #2f4f7a;
+  --ok: #4fd18b;
+  --warn: #ffb547;
+  --mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b0d12;
+}
+.btn.icon {
+  padding: 6px 8px;
+  display: grid;
+  place-items: center;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 5px;
+}

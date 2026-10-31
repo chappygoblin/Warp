@@ -1,11 +1,26 @@
 # CLAUDE.md
 
-> **Direction change (2026-10-31):** the app is being rebuilt in **Rust + Tauri v2**
-> per `docs/BUILD_SPEC_V2.md` (approved). The gap analysis is in `docs/ALIGNMENT_REVIEW.md`.
-> Everything below describes the **legacy Electron build**, which is kept as a
-> reference for porting logic (OAuth, YouTube /live detection, poller backoff,
-> mute snapshot/restore) until v2 reaches parity. Do not add features to the
-> Electron build.
+> **v2 is the active codebase: `app/` (Rust + Tauri v2 + Svelte 5).** Spec:
+> `docs/BUILD_SPEC_V2.md` (approved 2026-10-31); gap analysis: `docs/ALIGNMENT_REVIEW.md`;
+> latest progress: `docs/CHANGES_8.md` (phase 1 done). Everything below the
+> "Legacy Electron build" heading describes `src/` — kept only as a reference
+> for porting logic (Google OAuth, YouTube /live detection, mute snapshot/restore
+> in `src/renderer/zoom.js`). Do not add features to the Electron build.
+>
+> **v2 quick reference**
+> - Run: `cd app; npm install; npm run app:dev`. Installer: `npm run app:build`.
+> - Checks: `npm run check` (svelte-check), `cd src-tauri; cargo test; cargo clippy`.
+> - Core layout: `src-tauri/src/providers/` (Provider trait; twitch/ youtube kick),
+>   `hls.rs` (hls:// proxy — all video traffic, host allowlist), `poller.rs`,
+>   `commands.rs` (the ENTIRE UI->core surface; keep narrow), `secrets.rs`
+>   (Windows Credential Manager), `settings.rs` (settings.json; `ui` = frontend prefs blob).
+> - Rules: no iframes / embeds / third-party pages in the UI, ever. The UI never
+>   fetches provider hosts directly except images; video goes through hls://.
+>   Tokens never in plaintext. Twitch loopback port 47822 is fixed.
+> - Unofficial Twitch endpoints (web GQL, client id kimne78…) are an accepted
+>   risk; keep them isolated in `providers/twitch/` and behind a kill-switch.
+
+## Legacy Electron build (`src/`)
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 

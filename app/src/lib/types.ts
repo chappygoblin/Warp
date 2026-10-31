@@ -1,0 +1,55 @@
+// Mirrors the Rust types in src-tauri/src/{providers/mod.rs,state.rs}.
+
+export type ProviderId = 'twitch' | 'youtube' | 'kick';
+
+export interface Account {
+  id: string;
+  login: string;
+  displayName: string;
+  avatar: string | null;
+}
+
+export interface LiveStream {
+  provider: ProviderId;
+  channelId: string;
+  login: string;
+  displayName: string;
+  title: string;
+  category: string;
+  viewers: number;
+  startedAt: string;
+  thumbnail: string | null;
+  avatar: string | null;
+}
+
+export interface ProviderStatus {
+  id: ProviderId;
+  name: string;
+  available: boolean;
+  account: Account | null;
+  live: LiveStream[];
+  error: string | null;
+  lastOk: number | null;
+}
+
+export interface Snapshot {
+  providers: ProviderStatus[];
+}
+
+export interface SettingsView {
+  twitchClientId: string;
+  twitchRedirectUri: string;
+  pollSecs: number;
+}
+
+/** Frontend-owned prefs persisted by the core (settings.json -> ui). */
+export interface UiPrefs {
+  collapsed: Partial<Record<ProviderId, boolean>>;
+  /** Tile keys ("provider:login") the user has unmuted. Everything else is muted. */
+  unmuted: string[];
+}
+
+export const tileKey = (s: Pick<LiveStream, 'provider' | 'login'>) => `${s.provider}:${s.login}`;
+
+/** Phase in which each not-yet-built provider arrives (spec §6). */
+export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };

@@ -10,3 +10,8 @@ multistream.json
 .env
 # local scratch
 scratch_*.txt
+# v2 (Rust + Tauri)
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/

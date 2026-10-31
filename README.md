@@ -1,5 +1,8 @@
 # MultiStream
 
+> **v2 (Rust + Tauri) lives in [`app/`](app/README.md)** — start there. The
+> Electron app documented below is the legacy v1, kept for reference.
+
 A personal Windows desktop app (Electron) for watching many Twitch + YouTube
 live streams at once, with auto channel-point collection, per-tile mute, and a
 zoom-in/zoom-out focus mode that remembers layout state.

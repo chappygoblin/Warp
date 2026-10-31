@@ -4,6 +4,17 @@ Last updated: 2026-09-01. Read this to pick the project back up in a new session
 
 ---
 
+## v2 (Rust + Tauri) — CURRENT (2026-10-31)
+
+Direction changed: rebuilding in Rust + Tauri v2 per `docs/BUILD_SPEC_V2.md`.
+Phase 1 is done in `app/` (see `docs/CHANGES_8.md`): Twitch auth, live detection,
+per-service dashboard sections, native HLS tiles, mute all / unmute on demand.
+Not yet run on Windows. Next: the user runs `npm run app:dev`, tests the
+CHANGES_8 checklist, then phase 2 (background watcher + invisible bonus claim).
+Everything below is the legacy Electron history.
+
+---
+
 ## Newest work: content tabs (CHANGES_5, Phase 1 — infrastructure)
 
 The app is being reorganised around three independent content tabs, each its own
