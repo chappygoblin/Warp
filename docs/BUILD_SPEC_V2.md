@@ -1,191 +1,151 @@
-# MultiStream v2 — Build Spec (DRAFT, pending user decisions)
+# MultiStream v2 — Build Spec
 
-A personal Windows desktop app, **written in Rust**, that acts as a single pane
-of glass for every stream you follow on Twitch, YouTube, Kick and any service
-added later. It "watches" every live channel in the background so watch
-streaks and channel points are never missed. It shows the channels you care
-about in one dashboard with a section per service. The app renders its own
+A personal Windows desktop app, **written in Rust**, that is a single pane of
+glass for every stream you follow on Twitch, YouTube, Kick and any service
+added later. One dashboard, a section per service. The app renders its **own**
 video and chat: no embeds, no iframes, nothing that looks like Twitch.
 
-Supersedes `docs/BUILD_SPEC.md` + `BUILD_SPEC_ADDENDUM_1.md` once approved.
-Gap analysis versus the current Electron build: `docs/ALIGNMENT_REVIEW.md`.
-Items marked **[DECISION]** are waiting on the user.
+Supersedes `docs/BUILD_SPEC.md` + `BUILD_SPEC_ADDENDUM_1.md`. Gap analysis
+versus the old Electron build: `docs/ALIGNMENT_REVIEW.md`. Progress logs:
+`docs/CHANGES_8.md` (phase 1), `docs/CHANGES_9.md` (phase 3).
 
----
+## Decisions locked with the user
+
+- **2026-10-31:** Rust core + Tauri v2 shell (not pure-native, not Electron);
+  Svelte 5 UI. Drop the old YouTube-VOD and Netflix/Widevine tabs. Summary =
+  local stats first, optional AI later. Kick followed list via its unofficial
+  API with a manual list as fallback. With several channel windows open, only
+  the most recently focused one plays audio.
+- **2026-10-31 — scope cut:** the **background watch-time simulation** and the
+  **automatic/invisible channel-point claiming** that earlier drafts and the
+  old Electron app included are **removed from the project and will not be
+  built.** Reporting watch time or claiming rewards for streams you are not
+  actually watching misrepresents engagement to Twitch and its advertisers and
+  earns viewer rewards without viewing, so it is out of scope regardless of
+  account or scale. Everything the app does is tied to streams you are actually
+  watching in it. See `docs/ALIGNMENT_REVIEW.md` for the detail. The old
+  Electron miner in `src/` is left in history but is not carried forward.
 
 ## 1. Stack
 
-- **Rust core, Tauri v2 shell [DECISION].** All networking, auth, polling,
-  watch simulation, point claiming, chat connections and HLS proxying run in
-  Rust (`tokio`). The UI is the app's *own* HTML/CSS rendered by WebView2. No
-  third-party page is ever loaded, so there are no iframes and no site chrome.
-  - Alternative: fully native Rust GUI (`egui` or `iced` + `libmpv` per tile).
-    It's "purer" Rust, but needs much more work for drag/drop drawers,
-    rich chat with emotes and multi-window.
-- UI layer: Svelte 5 + TypeScript (needed for the drawer, drag-and-drop and
-  multi-window state; vanilla JS got unwieldy in v1).
-- Crates (indicative): `tauri 2`, `tokio`, `reqwest`, `tokio-tungstenite`,
-  `serde`, `keyring` (tokens in Windows Credential Manager), `rusqlite`
-  (settings, layout, chat cache, stats), `tracing` + rolling file logs,
-  `kick-api`.
-- Packaging: Tauri bundler → NSIS installer (+ portable exe), Windows x64.
+- **Rust core, Tauri v2 shell.** Networking, auth, live polling, chat
+  connections and HLS proxying run in Rust (`tokio`). The UI is the app's own
+  HTML/CSS in WebView2; no third-party page is ever loaded.
+- UI: Svelte 5 + TypeScript.
+- Crates: `tauri 2`, `tokio`, `reqwest` (rustls), `tokio-tungstenite` (chat),
+  `serde`, `keyring` (tokens in Windows Credential Manager), `tracing` +
+  rolling file logs; later `kick-api`. (SQLite is deferred until there is data
+  worth querying — chat history/search; settings are JSON for now.)
+- Packaging: Tauri bundler → NSIS installer, Windows x64.
 
 ## 2. Provider model
 
-Each service implements one Rust trait, so adding a service later means adding
-one module and one dashboard section:
+Each service implements one Rust trait, so adding a service = one module + one
+dashboard section. Optional methods (chat send, rewards) have default impls.
 
 ```rust
 trait Provider {
-    fn id(&self) -> ProviderId;                       // twitch | youtube | kick | …
-    async fn followed_live(&self) -> Vec<LiveStream>; // live detection
-    async fn resolve_playback(&self, ch) -> HlsSource; // native playback URL
-    async fn chat(&self, ch) -> ChatStream;           // read
-    async fn send_chat(&self, ch, msg);               // write
-    async fn rewards(&self, ch) -> Vec<Reward>;       // optional
-    async fn redeem(&self, ch, reward, input);        // optional
-    async fn watch_tick(&self, ch);                   // optional: watch-time credit
-    async fn claim_bonus(&self, ch) -> Option<u32>;   // optional: auto-claim
+    fn id(&self) -> ProviderId;                        // twitch | youtube | kick | …
+    fn name(&self) -> &str;
+    fn available(&self) -> bool;                        // false → placeholder section
+    async fn account(&self) -> Option<Account>;
+    async fn followed_live(&self) -> Vec<LiveStream>;   // live detection
+    async fn resolve_playback(&self, ch) -> String;     // native HLS master url
+    // later phases: chat(ch), send_chat(ch,msg), rewards(ch), redeem(ch,reward,input)
 }
 ```
 
 | Capability | Twitch | YouTube | Kick |
 |---|---|---|---|
-| Auth | Helix OAuth (your app) + Twitch web-client token for GQL (device-code flow) | Google OAuth PKCE (reuse v1) | Kick OAuth 2.1 PKCE + optional session token |
-| Followed / live | Helix `streams/followed` (official) | Subscriptions + quota-free `/live` HTML check (reuse v1) | Unofficial v2 followed list, **or** a manual channel list [DECISION] |
-| Playback | GQL PlaybackAccessToken → usher HLS (unofficial) | `hlsManifestUrl` from `/live` page | `playback_url` from channel API |
-| Chat read | IRC WebSocket / EventSub (official) | `liveChatMessages.streamList` (5 quota/call) | Pusher WebSocket (unofficial) |
-| Chat send | IRC / Helix Send Chat Message (official) | `liveChatMessages.insert` (20 quota) | Official `chat` endpoint |
-| Watch simulation | minute-watched events (unofficial) | — | — |
-| Bonus auto-claim | GQL claim (unofficial) | — | — |
-| Viewer redemptions | GQL redeem (unofficial) | — (no equivalent) | — (no viewer redeem API) |
+| Auth | Helix OAuth (your app) | Google OAuth PKCE (reuse v1) | Kick OAuth 2.1 PKCE |
+| Followed / live | Helix `streams/followed` (official) | subs + quota-free `/live` HTML (reuse v1) | unofficial v2 list, manual fallback |
+| Playback | GQL PlaybackAccessToken → usher HLS (unofficial) | `hlsManifestUrl` from `/live` | `playback_url` from channel API |
+| Chat read | IRC-over-WebSocket (official) | `liveChatMessages.list` (5 quota/call) | Pusher WebSocket (unofficial) |
+| Chat send | IRC / Helix Send Chat Message (official) | `liveChatMessages.insert` (20 quota) | official `chat` endpoint |
+| Rewards / redeem | custom rewards + redeem (unofficial GQL) | — (no viewer equivalent) | — (no viewer equivalent) |
 
 ## 3. Features
 
-### 3.1 Background watcher ("simulate watching every stream")
-- For every live followed **Twitch** channel (minus an exclude list), the Rust
-  backend sends watch-time events at the cadence Twitch's web player uses.
-  This happens whether or not the channel has a tile open, so watch streaks and
-  passive points accrue for all of them.
-- Twitch only credits a limited number of channels at once (historically 2). The
-  watcher rotates or prioritises channels by user rank (Settings), with streak
-  channels first.
-- Shown in the UI as a single unobtrusive "watching N" status, nothing more.
+### 3.1 Dashboard — single pane of glass
+- One window, one scroll, a **collapsible section per service** (`Twitch (5 live)`,
+  …), each its own responsive tile grid. Section order + collapsed state persist.
+- Tiles play native low-bitrate HLS (lowest rendition) for cheap 10+ tile grids.
+  Each shows avatar, name, title, category, viewers, uptime.
+- Top bar: **Mute all**, live count, filter, Refresh, Settings.
+- Tiles only decode while on screen; a collapsed/scrolled-away tile plays nothing.
 
-### 3.2 Auto-claim bonus points (invisible)
-- The backend detects the claimable bonus for every watched channel and claims
-  it immediately, with no UI, no badge and no notification.
-- A hidden stats page in Settings shows points claimed per channel per day,
-  for debugging only.
-- Global kill-switch in Settings. A one-time ToS acknowledgement is shown at
-  first setup only.
+### 3.2 Auto turn-on when live
+- A followed channel that goes live appears in its section automatically, muted.
+  (Alerting/raising on go-live: optional, later.)
 
-### 3.3 Auto-turn-on when live
-- When a followed channel goes live it appears in its service's section
-  automatically, **muted**, and the watcher picks it up.
-- Per-channel options: *auto-show tile* (default on), *auto-watch* (default
-  on), *notify* (default off).
-- When a channel ends, its tile fades to an "offline" card, then is removed
-  after a grace period.
+### 3.3 Mute
+- **Mute all** + per-tile unmute on demand (several tiles can play at once).
+- Muted tiles are greyed with a mute symbol (v1 look). Unmuted tiles outlined.
+- Unmute intent persists across restarts.
 
-### 3.4 Dashboard: single pane of glass
-- One window, one vertical scroll, **a collapsible section per service**:
-  `Twitch (5 live)`, `YouTube (2 live)`, `Kick (1 live)`, and so on. Each section
-  has its own responsive tile grid. Section order and collapsed state persist.
-- Tiles play native low-bitrate HLS (lowest/360p rendition) to keep 10+ tiles
-  cheap. Each shows channel avatar, name, title, category, viewer count and
-  uptime.
-- Top bar: **Mute all**, the watcher status, search/filter and Settings.
-- Per tile: click the speaker to unmute or mute that one channel on demand
-  (others are unaffected). Muted tiles are greyed with a mute symbol (v1
-  behaviour kept).
-- Selecting a tile (single click on its info bar) points the chat drawer at it.
+### 3.4 Channel window (click a tile)
+- Double-click a tile → its own OS window: video left (source quality), chat right.
+- Opening it **mutes the whole dashboard**; closing the last one restores the
+  dashboard's exact prior mute state.
+- With several channel windows open, the most recently focused one has audio;
+  each has its own mute button.
 
-### 3.5 Right-hand drawer (collapsible)
-- Docked on the right of the dashboard, collapsible to an edge strip.
-- Hosts **panels**: *Chat* (native, for the selected channel) and
-  *Redemptions* (for the selected channel). Panels can be:
-  - stacked or tabbed inside the drawer,
-  - **popped out** into their own small always-on-top window,
-  - **dragged back** into the drawer from a popout.
-- Panel layout persists.
+### 3.5 Right-hand chat drawer (dashboard)
+- Collapsible panel docked right. Single-click a tile to point the drawer's
+  chat at that channel.
+- Phase 4 adds a **Redemptions** panel here, dockable / poppable-out / draggable
+  back into the drawer.
 
-### 3.6 Channel window (click a tile)
-- Clicking the tile's video opens a **new OS window** for that channel:
-  main video on the left at source quality, **chat on the right**, redemptions
-  dockable alongside chat (same panel system as the drawer).
-- On open: snapshot the dashboard's mute state → **mute the entire
-  dashboard** → **unmute the channel window**.
-- The channel window keeps its own mute button and volume.
-- On close: restore the dashboard's exact prior mute state (v1 `zoom.js`
-  semantics). With several channel windows open, the most recently focused one
-  has audio and the others are muted [DECISION: or all play?].
+### 3.6 Native chat
+- App-rendered: emotes (native; 7TV/BTTV/FFZ optional later), badges, colours.
+  Send box when the provider is connected. No rewards/predictions inside chat.
+- YouTube chat connects only for the selected/open channel (quota).
 
-### 3.7 Native chat
-- Rendered by the app: emotes (platform native; optional 7TV/BTTV/FFZ toggle),
-  badges, colours, replies, mentions highlighted, deleted messages hidden.
-- Send box with emote picker. No points UI, rewards or predictions inside chat.
-- YouTube chat connects only while that channel is selected or open, to
-  protect API quota. The quota estimate is shown in Settings.
+### 3.7 Redemptions panel (phase 4, Twitch)
+- The channel's custom rewards (title, cost, cooldown, prompt) + your balance.
+  Click to redeem; prompts where required. Kick/YouTube: "not supported".
 
-### 3.8 Redemptions panel
-- Shows the channel's custom rewards (title, cost, icon, cooldown, whether it
-  needs text) and your current balance.
-- Click to redeem. A text prompt appears where the reward needs one. Shows
-  success or cooldown feedback.
-- Twitch only at launch. Kick and YouTube show "not supported" (neither offers
-  viewer redemption).
+### 3.8 Stream summary (phase 7)
+- Local/free: title & category history, uptime, viewer sparkline, chat pulse
+  (message rate, top emotes). Optional later: AI summary via the user's own key.
 
-### 3.9 Stream summary [DECISION on scope]
-- Proposed v1, local and free: a panel in the channel window showing title,
-  category, uptime, title/category change history, a viewer-count sparkline and
-  a "chat pulse" (message rate, top emotes, trending words over the last 5 min).
-- Proposed v2, optional: AI summary of the last N minutes of chat ("what's
-  happening right now") using your own Anthropic API key, refreshed on demand.
-
-### 3.10 Settings & persistence
-- Credentials per provider, connect/disconnect, tokens in Windows Credential
-  Manager (not plaintext).
-- Poll intervals, exclude lists, watcher priority list, auto-show/auto-watch
-  per channel, start-with-Windows, start minimised to tray (watcher keeps
-  running in tray).
-- Persisted: section order/collapse, tile order, per-tile mute, drawer and
-  popout layout, window bounds.
+### 3.9 Settings & persistence
+- Credentials per provider; connect/disconnect; tokens in Windows Credential
+  Manager. Poll interval, exclude lists, start-with-Windows, tray.
+- Persisted: section order/collapse, tile order, per-tile mute, drawer/popout
+  layout, window bounds.
 
 ## 4. Non-functional
-- 10 or more low-res tiles plus 1 channel window without stutter on a mid-range PC.
-  Tiles off-screen (collapsed section or scrolled away) pause decoding but
-  stay "watched" by the backend.
-- Network egress goes only to the provider domains. No telemetry.
-- Graceful degradation: a broken unofficial endpoint disables only that
-  feature (with a status dot in Settings), never the whole app.
-- Rotating logs in `%APPDATA%\multistream\logs`.
+- 10+ low-res tiles + 1 channel window smooth on a mid-range PC.
+- Egress only to provider domains; no telemetry.
+- A broken unofficial endpoint disables only its feature, never the whole app.
+- Rotating logs in the app log dir.
 
-## 5. Out of scope (proposed) [DECISION]
-- YouTube VOD feed / comments / like / unsubscribe (v1 "YouTube Videos" tab).
-- Netflix / Disney+ / Widevine "Streaming Services" tab.
+## 5. Out of scope
+- Watch-time simulation and automatic/invisible point claiming (see decisions).
+- Old YouTube-VOD feed tab; Netflix/Disney+/Widevine tab.
 
 ## 6. Build phases
-1. Rust/Tauri skeleton, provider trait, Twitch auth + live detection, dashboard
-   sections, native HLS tiles, mute/mute-all.
-2. Background watcher + invisible bonus auto-claim + auto-turn-on.
-3. Channel window + mute snapshot/restore + native Twitch chat + drawer.
-4. Redemptions panel + popout/drag panels.
-5. YouTube provider (port v1 logic) + YouTube chat.
+1. ✅ Rust/Tauri skeleton, provider trait, Twitch auth + live detection,
+   dashboard sections, native HLS tiles, mute/mute-all. (`CHANGES_8`)
+2. *(removed — was watcher/auto-claim)*
+3. ✅ Channel window + dashboard mute/restore + native Twitch chat + chat
+   drawer. (`CHANGES_9`)
+4. Redemptions panel (Twitch) + popout / drag panels.
+5. YouTube provider (port v1 live detection) + YouTube chat.
 6. Kick provider + chat.
 7. Stream summary.
-8. Installer, tray, start-with-Windows.
+8. Optional go-live alerts; installer, tray, start-with-Windows.
 
-## 7. Definition of done (review agent checklist)
+## 7. Definition of done (review checklist)
 1. `cargo tauri build` produces the installer; `cargo tauri dev` launches clean.
 2. No third-party web page, iframe or embed anywhere in the UI.
-3. Every §3 feature wired up end-to-end (not stubbed).
-4. Bonus claims and watch-time run with zero UI interaction.
-5. Opening/closing channel windows restores dashboard mute state exactly.
-6. Tokens never written to disk in plaintext; no secrets in the repo.
-7. README, SETUP and CLAUDE.md accurate.
+3. Every in-scope §3 feature wired end-to-end (not stubbed).
+4. Opening/closing channel windows restores dashboard mute state exactly.
+5. Tokens never written to disk in plaintext; no secrets in the repo.
+6. README, SETUP, CLAUDE.md accurate.
 
 ## 8. Agent loop
-Unchanged from v1 (`BUILD_SPEC.md` §7): coding agent → `CHANGES_<n>.md`;
-review agent audits against §7 above → `REVIEW_LOG.md`; PASS → user testing;
-"complete project" → final build and installer handover.
+Unchanged from v1 `BUILD_SPEC.md` §7: coding agent → `CHANGES_<n>.md`; review
+agent audits against §7 → `REVIEW_LOG.md`; PASS → user testing; the user saying
+**"complete project"** → final build + installer handover.

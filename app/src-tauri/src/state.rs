@@ -6,9 +6,10 @@ use std::time::Duration;
 use anyhow::Context;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{Notify, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 
 use crate::providers::{kick::Kick, twitch::Twitch, youtube::YouTube, Account, LiveStream, Provider, ProviderId};
+use crate::chat::ChatHub;
 use crate::settings::Settings;
 
 /// Last known result of polling one provider.
@@ -50,6 +51,10 @@ pub struct AppState {
     pub results: RwLock<HashMap<ProviderId, PollResult>>,
     /// Wakes the poller early (force refresh, login, settings change).
     pub poke: Notify,
+    /// Native chat connections, shared by the drawer and channel windows.
+    pub chat: ChatHub,
+    /// Open channel-window keys; last = most recently focused (audio).
+    pub channel_windows: Mutex<Vec<String>>,
 }
 
 impl AppState {
@@ -79,6 +84,8 @@ impl AppState {
             providers,
             results: RwLock::new(HashMap::new()),
             poke: Notify::new(),
+            chat: ChatHub::default(),
+            channel_windows: Mutex::new(Vec::new()),
         })
     }
 

@@ -8,6 +8,7 @@
 //! - `commands`   — the entire UI -> core API surface (keep it narrow).
 //! - `settings` / `secrets` — JSON settings file + Windows Credential Manager tokens.
 
+mod chat;
 mod commands;
 mod hls;
 mod logging;
@@ -16,6 +17,7 @@ mod providers;
 mod secrets;
 mod settings;
 mod state;
+mod windows;
 
 use tauri::Manager;
 
@@ -48,6 +50,11 @@ pub fn run() {
             commands::twitch_logout,
             commands::force_poll,
             commands::playback_url,
+            commands::open_channel,
+            commands::channel_focused,
+            commands::chat_open,
+            commands::chat_close,
+            commands::chat_send,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

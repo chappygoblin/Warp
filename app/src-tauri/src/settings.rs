@@ -18,7 +18,11 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { twitch_client_id: String::new(), poll_secs: 90, ui: serde_json::Value::Null }
+        Self {
+            twitch_client_id: String::new(),
+            poll_secs: 90,
+            ui: serde_json::Value::Null,
+        }
     }
 }
 

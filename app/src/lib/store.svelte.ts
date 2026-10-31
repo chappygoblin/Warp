@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { api } from './api';
-import type { ProviderId, Snapshot, UiPrefs } from './types';
+import type { ChannelRef, ProviderId, Snapshot, UiPrefs } from './types';
 
 /** Central UI state (Svelte 5 runes). */
 class Store {
@@ -9,6 +9,11 @@ class Store {
   unmuted = new SvelteSet<string>();
   filter = $state('');
   settingsOpen = $state(false);
+  /** Channel the dashboard chat drawer is pointed at. */
+  selected = $state<ChannelRef | null>(null);
+  drawerOpen = $state(false);
+  /** Open channel-window keys. While any is open, the dashboard is muted. */
+  channelWindows = $state<string[]>([]);
   /** Ticks every 30s so uptime labels refresh. */
   now = $state(Date.now());
 
@@ -26,6 +31,7 @@ class Store {
     }
     this.snapshot = await api.snapshot();
     await api.onLive((s) => (this.snapshot = s));
+    await api.onChannels((keys) => (this.channelWindows = keys));
     setInterval(() => (this.now = Date.now()), 30_000);
   }
 
@@ -35,6 +41,17 @@ class Store {
 
   isMuted(key: string) {
     return !this.unmuted.has(key);
+  }
+
+  /** What a dashboard tile actually plays: muted if its intent is muted OR a
+   *  channel window is open (opening a channel mutes the whole dashboard). */
+  effectiveMuted(key: string) {
+    return this.channelWindows.length > 0 || !this.unmuted.has(key);
+  }
+
+  select(ref: ChannelRef) {
+    this.selected = ref;
+    this.drawerOpen = true;
   }
 
   toggleMute(key: string) {

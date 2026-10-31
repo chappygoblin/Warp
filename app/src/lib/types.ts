@@ -51,5 +51,25 @@ export interface UiPrefs {
 
 export const tileKey = (s: Pick<LiveStream, 'provider' | 'login'>) => `${s.provider}:${s.login}`;
 
+export type ChatFragment = { type: 'text'; text: string } | { type: 'emote'; text: string; url: string };
+
+export interface ChatMessage {
+  id: string;
+  login: string;
+  displayName: string;
+  color: string | null;
+  badges: string[];
+  fragments: ChatFragment[];
+  system: boolean;
+  ts: number;
+}
+
+/** A channel the drawer or a channel window is pointed at. */
+export interface ChannelRef {
+  provider: ProviderId;
+  login: string;
+  displayName: string;
+}
+
 /** Phase in which each not-yet-built provider arrives (spec §6). */
 export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };

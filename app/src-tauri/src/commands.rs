@@ -107,3 +107,45 @@ pub async fn playback_url(
     let upstream = p.resolve_playback(&channel).await.map_err(e2s)?;
     Ok(hls::proxied(&upstream, quality == "low"))
 }
+
+// ---------- Phase 3: channel windows + native chat ----------
+
+/// Open (or focus) a channel in its own window.
+#[tauri::command]
+pub async fn open_channel(app: AppHandle, provider: ProviderId, channel: String, display_name: String) -> CmdResult<()> {
+    let key = format!("{}:{}", provider_key(provider), channel);
+    crate::windows::open(&app, key, display_name).await.map_err(e2s)
+}
+
+/// A channel window reports it gained focus (becomes the audio window).
+#[tauri::command]
+pub async fn channel_focused(app: AppHandle, provider: ProviderId, channel: String) -> CmdResult<()> {
+    let key = format!("{}:{}", provider_key(provider), channel);
+    crate::windows::focused(&app, key).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_open(app: AppHandle, state: State<'_, AppState>, provider: ProviderId, channel: String) -> CmdResult<()> {
+    let key = format!("{}:{}", provider_key(provider), channel);
+    state.chat.open(&app, key).await.map_err(e2s)
+}
+
+#[tauri::command]
+pub async fn chat_close(state: State<'_, AppState>, provider: ProviderId, channel: String) -> CmdResult<()> {
+    state.chat.close(&format!("{}:{}", provider_key(provider), channel)).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_send(state: State<'_, AppState>, provider: ProviderId, channel: String, text: String) -> CmdResult<()> {
+    state.chat.send(&format!("{}:{}", provider_key(provider), channel), &text).await.map_err(e2s)
+}
+
+fn provider_key(p: ProviderId) -> &'static str {
+    match p {
+        ProviderId::Twitch => "twitch",
+        ProviderId::Youtube => "youtube",
+        ProviderId::Kick => "kick",
+    }
+}

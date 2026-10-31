@@ -7,6 +7,7 @@
 //!   (web GQL with a Twitch web-client token).
 
 pub mod auth;
+pub mod chat;
 pub mod playback;
 
 use std::collections::HashMap;
@@ -109,6 +110,12 @@ impl Twitch {
         *self.auth.write().await = Some(a);
         tracing::info!(login = %account.login, "Twitch connected");
         Ok(account)
+    }
+
+    /// (login, access_token) for IRC chat, if signed in. The Phase-1 token
+    /// carries chat:read/chat:edit, so it can both read and send.
+    pub async fn chat_identity(&self) -> Option<(String, String)> {
+        self.auth.read().await.as_ref().map(|a| (a.account.login.clone(), a.access_token.clone()))
     }
 
     pub async fn logout(&self) {

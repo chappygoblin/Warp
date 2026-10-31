@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Account, ProviderId, SettingsView, Snapshot, UiPrefs } from './types';
+import type { Account, ChatMessage, ProviderId, SettingsView, Snapshot, UiPrefs } from './types';
 
 export const api = {
   snapshot: () => invoke<Snapshot>('get_snapshot'),
@@ -15,4 +15,18 @@ export const api = {
   playbackUrl: (provider: ProviderId, channel: string, quality: 'low' | 'source') =>
     invoke<string>('playback_url', { provider, channel, quality }),
   onLive: (cb: (s: Snapshot) => void): Promise<UnlistenFn> => listen<Snapshot>('live:update', (e) => cb(e.payload)),
+
+  openChannel: (provider: ProviderId, channel: string, displayName: string) =>
+    invoke<void>('open_channel', { provider, channel, displayName }),
+  channelFocused: (provider: ProviderId, channel: string) => invoke<void>('channel_focused', { provider, channel }),
+  chatOpen: (provider: ProviderId, channel: string) => invoke<void>('chat_open', { provider, channel }),
+  chatClose: (provider: ProviderId, channel: string) => invoke<void>('chat_close', { provider, channel }),
+  chatSend: (provider: ProviderId, channel: string, text: string) => invoke<void>('chat_send', { provider, channel, text }),
+
+  onChat: (key: string, cb: (m: ChatMessage) => void): Promise<UnlistenFn> =>
+    listen<ChatMessage>(`chat:${key}`, (e) => cb(e.payload)),
+  onChannels: (cb: (keys: string[]) => void): Promise<UnlistenFn> =>
+    listen<string[]>('channels:changed', (e) => cb(e.payload)),
+  onChannelAudio: (cb: (key: string) => void): Promise<UnlistenFn> =>
+    listen<string>('channel:audio', (e) => cb(e.payload)),
 };
