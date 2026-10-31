@@ -4,17 +4,15 @@ A single pane of glass for your live streams: one dashboard with a section per
 service (Twitch, YouTube, Kick, …). Video is played natively by the app (no
 embeds, no iframes). Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: Phases 1 & 3 done
+## Status: Phase 1
 
 | Works now | Coming |
 |---|---|
-| Twitch sign-in (browser OAuth, token in Windows Credential Manager) | Phase 4: redemptions panel (dockable / popout) |
-| Live followed channels, auto-refreshed (default every 90 s) | Phase 5: YouTube · Phase 6: Kick |
+| Twitch sign-in (browser OAuth, token in Windows Credential Manager) | Phase 2: background watcher for every live channel, invisible bonus auto-claim |
+| Live followed channels, auto-refreshed (default every 90 s) | Phase 3: click a tile → channel window (video + native chat), right chat drawer |
 | Twitch section with native low-bitrate video tiles | Phase 4: redemptions panel (dockable / popout) |
 | Mute all, unmute any tile on demand, greyed muted tiles | Phase 5: YouTube · Phase 6: Kick |
 | Collapsible sections, filter box, prefs persisted | Phase 7: stream summary · Phase 8: installer, tray |
-| **Double-click a tile → own window (video + chat); dashboard mutes, restores on close** | |
-| **Native chat (no embed): drawer on the dashboard + chat in each channel window** | |
 
 New live channels appear in their section automatically, muted. Tiles only
 decode video while they're on screen. A collapsed section plays nothing.

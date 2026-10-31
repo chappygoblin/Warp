@@ -62,6 +62,24 @@ pub async fn open(app: &AppHandle, key: String, display_name: String) -> anyhow:
     Ok(())
 }
 
+/// Open a standalone Redemptions window for a channel (popout).
+pub fn open_redeem(app: &AppHandle, provider: &str, channel: &str, display_name: &str) -> anyhow::Result<()> {
+    let label = format!("redeem-{}", label_for(&format!("{provider}:{channel}")).trim_start_matches("chan-"));
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let key = format!("{provider}:{channel}");
+    let enc: String = url::form_urlencoded::byte_serialize(key.as_bytes()).collect();
+    let name_enc: String = url::form_urlencoded::byte_serialize(display_name.as_bytes()).collect();
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::App(format!("index.html?panel=redeem&channel={enc}&name={name_enc}").into()))
+        .title(format!("{display_name} — Redemptions"))
+        .inner_size(360.0, 640.0)
+        .min_inner_size(300.0, 420.0)
+        .build()?;
+    Ok(())
+}
+
 /// Mark `key` as the focused (audio) channel window.
 pub async fn focused(app: &AppHandle, key: String) {
     {

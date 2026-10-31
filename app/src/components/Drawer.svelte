@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Chat from './Chat.svelte';
+  import SidePanel from './SidePanel.svelte';
   import { store } from '../lib/store.svelte';
 
   // Can the signed-in user send in the selected channel's chat?
@@ -18,16 +18,12 @@
 
   {#if store.drawerOpen}
     <div class="body">
-      <header>
-        <span class="label">Chat</span>
-        {#if store.selected}<span class="who">{store.selected.displayName}</span>{/if}
-      </header>
       {#if store.selected}
         {#key `${store.selected.provider}:${store.selected.login}`}
-          <Chat channel={store.selected} {canSend} />
+          <SidePanel channel={store.selected} {canSend} />
         {/key}
       {:else}
-        <p class="hint">Click a stream to show its chat here. Double-click a stream to open it in its own window.</p>
+        <p class="hint">Click a stream to show its chat and redemptions here. Double-click a stream to open it in its own window.</p>
       {/if}
     </div>
   {/if}
@@ -76,21 +72,6 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-  }
-  header {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
-  }
-  .label {
-    font-weight: 700;
-    font-size: 13px;
-  }
-  .who {
-    color: var(--faint);
-    font-size: 12px;
   }
   .hint {
     padding: 16px 14px;

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Account, ChatMessage, ProviderId, SettingsView, Snapshot, UiPrefs } from './types';
+import type { Account, ChatMessage, DeviceCode, ProviderId, RewardList, SettingsView, Snapshot, UiPrefs } from './types';
 
 export const api = {
   snapshot: () => invoke<Snapshot>('get_snapshot'),
@@ -29,4 +29,14 @@ export const api = {
     listen<string[]>('channels:changed', (e) => cb(e.payload)),
   onChannelAudio: (cb: (key: string) => void): Promise<UnlistenFn> =>
     listen<string>('channel:audio', (e) => cb(e.payload)),
+
+  pointsLinkStart: () => invoke<DeviceCode>('points_link_start'),
+  pointsLinkWait: () => invoke<string>('points_link_wait'),
+  pointsUnlink: () => invoke<void>('points_unlink'),
+  rewardsList: (channel: string) => invoke<RewardList>('rewards_list', { channel }),
+  redeemReward: (channelId: string, rewardId: string, cost: number, title: string, input: string | null) =>
+    invoke<void>('redeem_reward', { channelId, rewardId, cost, title, input }),
+  openRedeem: (provider: ProviderId, channel: string, displayName: string) =>
+    invoke<void>('open_redeem', { provider, channel, displayName }),
+  pointsStatus: () => invoke<string | null>('points_status'),
 };

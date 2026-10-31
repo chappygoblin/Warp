@@ -55,6 +55,13 @@ pub fn run() {
             commands::chat_open,
             commands::chat_close,
             commands::chat_send,
+            commands::points_link_start,
+            commands::points_link_wait,
+            commands::points_unlink,
+            commands::rewards_list,
+            commands::redeem_reward,
+            commands::open_redeem,
+            commands::points_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

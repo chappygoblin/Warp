@@ -149,3 +149,62 @@ fn provider_key(p: ProviderId) -> &'static str {
         ProviderId::Kick => "kick",
     }
 }
+
+// ---------- Phase 4: Twitch channel-point redemptions (user-initiated) ----------
+
+/// Begin linking the redemptions session; returns the device code to show.
+#[tauri::command]
+pub async fn points_link_start(state: State<'_, AppState>) -> CmdResult<crate::providers::twitch::points::DeviceCodeView> {
+    state.twitch.points.link_start().await.map_err(e2s)
+}
+
+/// Wait for the user to approve at twitch.tv/activate; returns the linked login.
+#[tauri::command]
+pub async fn points_link_wait(state: State<'_, AppState>) -> CmdResult<String> {
+    state.twitch.points.link_wait().await.map_err(e2s)
+}
+
+#[tauri::command]
+pub async fn points_unlink(state: State<'_, AppState>) -> CmdResult<()> {
+    state.twitch.points.unlink().await;
+    Ok(())
+}
+
+/// The channel's custom rewards + the user's balance. `linked:false` if no session.
+#[tauri::command]
+pub async fn rewards_list(state: State<'_, AppState>, channel: String) -> CmdResult<crate::providers::twitch::points::RewardList> {
+    if state.twitch.points.linked_login().await.is_none() {
+        return Ok(crate::providers::twitch::points::RewardList {
+            channel_id: String::new(),
+            balance: None,
+            rewards: Vec::new(),
+            linked: false,
+        });
+    }
+    state.twitch.points.rewards(&channel).await.map_err(e2s)
+}
+
+/// Redeem a reward — only ever called from an explicit click in the UI.
+#[tauri::command]
+pub async fn redeem_reward(
+    state: State<'_, AppState>,
+    channel_id: String,
+    reward_id: String,
+    cost: u64,
+    title: String,
+    input: Option<String>,
+) -> CmdResult<()> {
+    state.twitch.points.redeem(&channel_id, &reward_id, cost, &title, input.as_deref()).await.map_err(e2s)
+}
+
+/// Pop the Redemptions panel out into its own window.
+#[tauri::command]
+pub async fn open_redeem(app: AppHandle, provider: ProviderId, channel: String, display_name: String) -> CmdResult<()> {
+    crate::windows::open_redeem(&app, provider_key(provider), &channel, &display_name).map_err(e2s)
+}
+
+/// Login of the linked redemptions account, or null.
+#[tauri::command]
+pub async fn points_status(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+    Ok(state.twitch.points.linked_login().await)
+}

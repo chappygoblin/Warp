@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod chat;
 pub mod playback;
+pub mod points;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use anyhow::{anyhow, Context};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
+use self::points::TwitchPoints;
 use super::{Account, LiveStream, Provider, ProviderId};
 use crate::secrets;
 use crate::settings::Settings;
@@ -38,6 +40,8 @@ pub struct Twitch {
     settings: Arc<RwLock<Settings>>,
     auth: RwLock<Option<TwitchAuth>>,
     avatars: Mutex<HashMap<String, String>>,
+    /// User-initiated channel-point redemptions (own device-code session).
+    pub points: TwitchPoints,
 }
 
 #[derive(Deserialize)]
@@ -86,7 +90,13 @@ impl Twitch {
         if let Some(a) = &auth {
             tracing::info!(login = %a.account.login, "restored Twitch session");
         }
-        Self { http, settings, auth: RwLock::new(auth), avatars: Mutex::new(HashMap::new()) }
+        Self {
+            points: TwitchPoints::new(http.clone()),
+            http,
+            settings,
+            auth: RwLock::new(auth),
+            avatars: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Full sign-in: browser OAuth -> validate -> fetch profile -> store in Credential Manager.

@@ -4,13 +4,38 @@ Last updated: 2026-09-01. Read this to pick the project back up in a new session
 
 ---
 
-## v2 (Rust + Tauri) — CURRENT (2026-10-31)
+## v2 (Rust + Tauri) — CURRENT
 
-Direction changed: rebuilding in Rust + Tauri v2 per `docs/BUILD_SPEC_V2.md`.
-Phase 1 is done in `app/` (see `docs/CHANGES_8.md`): Twitch auth, live detection,
-per-service dashboard sections, native HLS tiles, mute all / unmute on demand.
-Not yet run on Windows. Next: the user runs `npm run app:dev`, tests the
-CHANGES_8 checklist, then phase 2 (background watcher + invisible bonus claim).
+Rebuild in Rust + Tauri v2 per `docs/BUILD_SPEC_V2.md`. UI = Svelte 5. All in `app/`.
+
+**Scope note:** the old "phase 2" (background watch-time simulation + invisible
+auto-claim of bonus points) was REMOVED from the project on 2026-10-31 and must
+not be rebuilt — see BUILD_SPEC_V2 "Decisions locked". The old Electron miner in
+`src/` stays in history only.
+
+Phase status:
+- Phase 1 — DONE, **TO TEST** (`CHANGES_8`): Twitch browser-OAuth (token in
+  Windows Credential Manager), Helix followed-live poll, dashboard sections,
+  native low-bitrate HLS tiles (hls:// proxy), mute all / per-tile unmute.
+- Phase 3 — DONE, **TO TEST** (`CHANGES_9`): double-click tile -> channel OS
+  window (video left, native chat right); opening mutes the dashboard, closing
+  restores; multi-window audio follows focus; native Twitch chat (IRC-WS,
+  emotes/badges) in a collapsible right drawer + in channel windows.
+- Phase 4 — DONE, **TO TEST** (`CHANGES_10`): manual channel-point redemptions
+  (Twitch), user-initiated only. Optional device-code link in Settings or the
+  panel; Redeem tab in the drawer + channel window; pop-out window.
+- Phases 5/6/7/8: YouTube, Kick, stream summary, installer+tray. (No phase 2.)
+
+### Phase 1 + 3 test checklist (run `cd app; npm install; npm run app:dev`)
+1. Window opens; Settings -> paste Twitch Client ID -> Connect Twitch (browser).
+2. Twitch section fills with live follows; low-res tiles play video.
+3. Mute all / per-tile unmute; unmuted tiles + collapsed sections survive restart.
+4. Double-click a tile -> channel window (video + chat). Dashboard goes silent;
+   closing the window restores prior mute. Two windows: focused one has audio.
+5. Chat streams with emotes/badges; sending works once Twitch is connected.
+6. Drawer tab (right edge) opens; single-click a tile points chat at it.
+7. Logs: %LOCALAPPDATA%\com.chappy.multistream\logs\ if anything fails.
+
 Everything below is the legacy Electron history.
 
 ---

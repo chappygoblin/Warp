@@ -1,0 +1,353 @@
+//! Twitch channel-point **redemptions** (spec §3.7) — UNOFFICIAL GQL, ToS grey
+//! (same accepted risk as native playback). Isolated here.
+//!
+//! SCOPE: this module exists only so the user can, by their own click, spend
+//! channel points they already earned on a channel's custom rewards — exactly
+//! the action the Twitch site offers, re-skinned because the app uses no embed.
+//! It must NOT be used to simulate watch time or to claim bonuses automatically;
+//! that was removed from the project (see BUILD_SPEC_V2 "Decisions locked").
+//! Everything here is triggered by an explicit user action.
+//!
+//! Auth is a device-code login against Twitch's TV client, because viewer-side
+//! redemption is not in the Helix developer API (Helix only lets a broadcaster
+//! manage their own channel's rewards).
+
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, bail, Context};
+use rand::distributions::Alphanumeric;
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::{Mutex, RwLock};
+
+use crate::secrets;
+
+/// Twitch's Android-TV client id (public; device-code capable).
+const TV_CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
+const SECRET_KEY: &str = "twitch-points";
+const DEVICE_SCOPES: &str = "channel_read user_read";
+const GQL_URL: &str = "https://gql.twitch.tv/gql";
+/// Stable persisted query for the points context (balance + reward list).
+const HASH_POINTS_CONTEXT: &str = "1530a003a7d374b0380b79db0be0534f30ff46e61cffa2bc0e2468a909fbc024";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PointsAuth {
+    access_token: String,
+    refresh_token: Option<String>,
+    user_id: String,
+    login: String,
+    device_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCodeView {
+    pub user_code: String,
+    pub verification_uri: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DeviceCode {
+    device_code: String,
+    user_code: String,
+    verification_uri: String,
+    interval: Option<u64>,
+    expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct TokenResp {
+    access_token: String,
+    refresh_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Validate {
+    login: String,
+    user_id: String,
+}
+
+/// One custom reward on a channel, as the UI shows it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reward {
+    pub id: String,
+    pub title: String,
+    pub cost: u64,
+    pub prompt: String,
+    pub needs_input: bool,
+    pub background_color: Option<String>,
+    pub image: Option<String>,
+    pub enabled: bool,
+    pub paused: bool,
+    pub in_stock: bool,
+    pub affordable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RewardList {
+    pub channel_id: String,
+    pub balance: Option<u64>,
+    pub rewards: Vec<Reward>,
+    /// True when connected; false means "link your account to redeem".
+    pub linked: bool,
+}
+
+pub struct TwitchPoints {
+    http: reqwest::Client,
+    auth: RwLock<Option<PointsAuth>>,
+    pending: Mutex<Option<(DeviceCode, Instant)>>,
+    integrity: Mutex<Option<(String, Instant)>>,
+    session_id: String,
+}
+
+fn rand_lower(n: usize) -> String {
+    rand::thread_rng().sample_iter(&Alphanumeric).take(n).map(char::from).collect::<String>().to_lowercase()
+}
+
+impl TwitchPoints {
+    pub fn new(http: reqwest::Client) -> Self {
+        let auth = secrets::load(SECRET_KEY).and_then(|s| serde_json::from_str::<PointsAuth>(&s).ok());
+        if let Some(a) = &auth {
+            tracing::info!(login = %a.login, "restored Twitch redemptions session");
+        }
+        Self { http, auth: RwLock::new(auth), pending: Mutex::new(None), integrity: Mutex::new(None), session_id: rand_lower(16) }
+    }
+
+    pub async fn linked_login(&self) -> Option<String> {
+        self.auth.read().await.as_ref().map(|a| a.login.clone())
+    }
+
+    // ---------- device-code linking ----------
+
+    pub async fn link_start(&self) -> anyhow::Result<DeviceCodeView> {
+        let dc: DeviceCode = self
+            .http
+            .post("https://id.twitch.tv/oauth2/device")
+            .form(&[("client_id", TV_CLIENT_ID), ("scopes", DEVICE_SCOPES)])
+            .send()
+            .await?
+            .error_for_status()
+            .context("Twitch refused the device-code request")?
+            .json()
+            .await?;
+        let view = DeviceCodeView { user_code: dc.user_code.clone(), verification_uri: dc.verification_uri.clone() };
+        *self.pending.lock().await = Some((dc, Instant::now()));
+        Ok(view)
+    }
+
+    /// Polls until the user approves at twitch.tv/activate (or it expires).
+    pub async fn link_wait(&self) -> anyhow::Result<String> {
+        let (dc, started) = self.pending.lock().await.clone().ok_or_else(|| anyhow!("no link in progress"))?;
+        let mut interval = Duration::from_secs(dc.interval.unwrap_or(5).max(2));
+        let expires = Duration::from_secs(dc.expires_in);
+        loop {
+            if started.elapsed() > expires {
+                *self.pending.lock().await = None;
+                bail!("The activation code expired — try again.");
+            }
+            tokio::time::sleep(interval).await;
+            let r = self
+                .http
+                .post("https://id.twitch.tv/oauth2/token")
+                .form(&[
+                    ("client_id", TV_CLIENT_ID),
+                    ("device_code", dc.device_code.as_str()),
+                    ("scopes", DEVICE_SCOPES),
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ])
+                .send()
+                .await?;
+            if r.status().is_success() {
+                let t: TokenResp = r.json().await?;
+                let v = self.validate(&t.access_token).await?;
+                let a = PointsAuth {
+                    access_token: t.access_token,
+                    refresh_token: t.refresh_token,
+                    user_id: v.user_id,
+                    login: v.login.clone(),
+                    device_id: rand_lower(32),
+                };
+                self.save(&a);
+                *self.auth.write().await = Some(a);
+                *self.pending.lock().await = None;
+                tracing::info!(login = %v.login, "Twitch redemptions session linked");
+                return Ok(v.login);
+            }
+            let body: Value = r.json().await.unwrap_or(Value::Null);
+            match body["message"].as_str().unwrap_or("") {
+                "authorization_pending" => {}
+                "slow_down" => interval += Duration::from_secs(2),
+                other => {
+                    *self.pending.lock().await = None;
+                    bail!("Twitch linking failed: {}", if other.is_empty() { "unknown error" } else { other });
+                }
+            }
+        }
+    }
+
+    pub async fn unlink(&self) {
+        *self.pending.lock().await = None;
+        *self.auth.write().await = None;
+        secrets::delete(SECRET_KEY);
+    }
+
+    fn save(&self, a: &PointsAuth) {
+        if let Ok(s) = serde_json::to_string(a) {
+            if let Err(e) = secrets::store(SECRET_KEY, &s) {
+                tracing::warn!("could not save Twitch redemptions token: {e:#}");
+            }
+        }
+    }
+
+    async fn validate(&self, token: &str) -> anyhow::Result<Validate> {
+        Ok(self
+            .http
+            .get("https://id.twitch.tv/oauth2/validate")
+            .header("Authorization", format!("OAuth {token}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
+    async fn refresh(&self) -> anyhow::Result<()> {
+        let Some(mut a) = self.auth.read().await.clone() else { bail!("not linked") };
+        let Some(rt) = a.refresh_token.clone() else {
+            self.unlink().await;
+            bail!("Twitch redemptions session expired — link again in Settings");
+        };
+        let r = self
+            .http
+            .post("https://id.twitch.tv/oauth2/token")
+            .form(&[("client_id", TV_CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", rt.as_str())])
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            self.unlink().await;
+            bail!("Twitch redemptions session expired — link again in Settings");
+        }
+        let t: TokenResp = r.json().await?;
+        a.access_token = t.access_token;
+        if t.refresh_token.is_some() {
+            a.refresh_token = t.refresh_token;
+        }
+        self.save(&a);
+        *self.auth.write().await = Some(a);
+        *self.integrity.lock().await = None;
+        Ok(())
+    }
+
+    // ---------- GQL ----------
+
+    async fn integrity_token(&self, a: &PointsAuth) -> Option<String> {
+        {
+            if let Some((t, exp)) = self.integrity.lock().await.as_ref() {
+                if Instant::now() < *exp {
+                    return Some(t.clone());
+                }
+            }
+        }
+        let v: Value = self
+            .http
+            .post("https://gql.twitch.tv/integrity")
+            .header("Client-Id", TV_CLIENT_ID)
+            .header("Authorization", format!("OAuth {}", a.access_token))
+            .header("X-Device-Id", &a.device_id)
+            .header("Client-Session-Id", &self.session_id)
+            .send()
+            .await
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        let tok = v["token"].as_str()?.to_string();
+        let ttl_ms = v["expiration"].as_i64().map(|e| e - crate::poller::now_ms()).unwrap_or(600_000);
+        let ttl = Duration::from_millis((ttl_ms.clamp(120_000, 3_600_000) - 60_000) as u64);
+        *self.integrity.lock().await = Some((tok.clone(), Instant::now() + ttl));
+        Some(tok)
+    }
+
+    async fn gql(&self, body: Value) -> anyhow::Result<Value> {
+        for attempt in 0..2 {
+            let a = self.auth.read().await.clone().ok_or_else(|| anyhow!("Twitch redemptions not linked"))?;
+            let mut req = self
+                .http
+                .post(GQL_URL)
+                .header("Client-Id", TV_CLIENT_ID)
+                .header("Authorization", format!("OAuth {}", a.access_token))
+                .header("X-Device-Id", &a.device_id)
+                .header("Client-Session-Id", &self.session_id)
+                .json(&body);
+            if let Some(t) = self.integrity_token(&a).await {
+                req = req.header("Client-Integrity", t);
+            }
+            let r = req.send().await.context("Twitch GQL unreachable")?;
+            if r.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                self.refresh().await?;
+                continue;
+            }
+            let v: Value = r.error_for_status()?.json().await?;
+            if let Some(errs) = v["errors"].as_array().filter(|e| !e.is_empty()) {
+                bail!("Twitch GQL: {}", errs[0]["message"].as_str().unwrap_or("error"));
+            }
+            return Ok(v);
+        }
+        bail!("Twitch GQL: unauthorized")
+    }
+
+    /// The channel's custom rewards + the user's balance there.
+    pub async fn rewards(&self, login: &str) -> anyhow::Result<RewardList> {
+        let body = json!({
+            "operationName": "ChannelPointsContext",
+            "variables": { "channelLogin": login },
+            "extensions": { "persistedQuery": { "version": 1, "sha256Hash": HASH_POINTS_CONTEXT } }
+        });
+        let v = self.gql(body).await?;
+        let ch = &v["data"]["community"]["channel"];
+        let channel_id = ch["id"].as_str().ok_or_else(|| anyhow!("no channel data for {login}"))?.to_string();
+        let balance = ch["self"]["communityPoints"]["balance"].as_u64();
+
+        let mut rewards = Vec::new();
+        if let Some(arr) = ch["communityPointsSettings"]["customRewards"].as_array() {
+            for r in arr {
+                let cost = r["cost"].as_u64().unwrap_or(0);
+                rewards.push(Reward {
+                    id: r["id"].as_str().unwrap_or("").to_string(),
+                    title: r["title"].as_str().unwrap_or("Reward").to_string(),
+                    cost,
+                    prompt: r["prompt"].as_str().unwrap_or("").to_string(),
+                    needs_input: r["isUserInputRequired"].as_bool().unwrap_or(false),
+                    background_color: r["backgroundColor"].as_str().map(str::to_string),
+                    image: r["defaultImage"]["url4x"].as_str().or_else(|| r["image"]["url4x"].as_str()).map(str::to_string),
+                    enabled: r["isEnabled"].as_bool().unwrap_or(true),
+                    paused: r["isPaused"].as_bool().unwrap_or(false),
+                    in_stock: r["isInStock"].as_bool().unwrap_or(true),
+                    affordable: balance.map(|b| b >= cost).unwrap_or(false),
+                });
+            }
+        }
+        Ok(RewardList { channel_id, balance, rewards, linked: true })
+    }
+
+    /// Redeem one reward. Strictly user-initiated (a click in the UI).
+    pub async fn redeem(&self, channel_id: &str, reward_id: &str, cost: u64, title: &str, input: Option<&str>) -> anyhow::Result<()> {
+        let tx = format!("{}{}", rand_lower(8), crate::poller::now_ms());
+        let mutation = "mutation Redeem($input: RedeemCommunityPointsCustomRewardInput!) { redeemCommunityPointsCustomReward(input: $input) { error { code } } }";
+        let body = json!({
+            "query": mutation,
+            "variables": { "input": {
+                "channelID": channel_id, "cost": cost, "prompt": input.unwrap_or(""),
+                "rewardID": reward_id, "title": title, "transactionID": tx
+            } }
+        });
+        let v = self.gql(body).await?;
+        if let Some(code) = v["data"]["redeemCommunityPointsCustomReward"]["error"]["code"].as_str() {
+            bail!("redemption rejected: {code}");
+        }
+        Ok(())
+    }
+}

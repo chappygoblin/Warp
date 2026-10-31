@@ -5,11 +5,15 @@
   import Settings from './components/Settings.svelte';
   import Drawer from './components/Drawer.svelte';
   import ChannelView from './components/ChannelView.svelte';
+  import Redemptions from './components/Redemptions.svelte';
+  import type { ProviderId } from './lib/types';
   import { store } from './lib/store.svelte';
 
   // A channel window is the same bundle loaded with ?channel=provider:login.
   const params = new URLSearchParams(location.search);
   const channelKey = params.get('channel');
+  const panel = params.get('panel');
+  const popLogin = (channelKey ?? '').split(':');
 
 
   let error = $state('');
@@ -18,7 +22,11 @@
   });
 </script>
 
-{#if channelKey}
+{#if panel === 'redeem' && channelKey}
+  <div class="pop-redeem">
+    <Redemptions channel={{ provider: popLogin[0] as ProviderId, login: popLogin[1], displayName: params.get('name') ?? popLogin[1] }} />
+  </div>
+{:else if channelKey}
   <ChannelView />
 {:else}
   <TopBar />
@@ -53,5 +61,8 @@
   }
   .fatal {
     color: var(--warn);
+  }
+  .pop-redeem {
+    height: 100vh;
   }
 </style>

@@ -3,7 +3,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import Player from './Player.svelte';
-  import Chat from './Chat.svelte';
+  import SidePanel from './SidePanel.svelte';
   import { api } from '../lib/api';
   import type { ChannelRef, ProviderId } from '../lib/types';
 
@@ -64,8 +64,7 @@
   </section>
 
   <aside class="chat">
-    <header>Chat</header>
-    <Chat channel={ref} {canSend} />
+    <SidePanel channel={ref} {canSend} showPopout={false} />
   </aside>
 </div>
 
@@ -110,11 +109,5 @@
     min-height: 0;
     border-left: 1px solid var(--line);
     background: var(--panel);
-  }
-  .chat header {
-    padding: 12px 14px;
-    font-weight: 700;
-    font-size: 13px;
-    border-bottom: 1px solid var(--line);
   }
 </style>

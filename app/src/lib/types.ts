@@ -71,5 +71,31 @@ export interface ChannelRef {
   displayName: string;
 }
 
+export interface Reward {
+  id: string;
+  title: string;
+  cost: number;
+  prompt: string;
+  needsInput: boolean;
+  backgroundColor: string | null;
+  image: string | null;
+  enabled: boolean;
+  paused: boolean;
+  inStock: boolean;
+  affordable: boolean;
+}
+
+export interface RewardList {
+  channelId: string;
+  balance: number | null;
+  rewards: Reward[];
+  linked: boolean;
+}
+
+export interface DeviceCode {
+  userCode: string;
+  verificationUri: string;
+}
+
 /** Phase in which each not-yet-built provider arrives (spec §6). */
 export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };

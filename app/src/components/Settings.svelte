@@ -13,11 +13,37 @@
 
   const twitch = $derived(store.snapshot?.providers.find((p) => p.id === 'twitch'));
 
+  // Redemptions use a separate, optional Twitch sign-in (see Redemptions panel).
+  let pointsLogin = $state<string | null>(null);
+  let pointsBusy = $state(false);
+
   onMount(async () => {
     s = await api.settings();
     clientId = s.twitchClientId;
     pollSecs = s.pollSecs;
+    pointsLogin = await api.pointsStatus().catch(() => null);
   });
+
+  async function linkPoints() {
+    pointsBusy = true;
+    say('Approve the code in your browser to enable redemptions…');
+    try {
+      const dc = await api.pointsLinkStart();
+      say(`Enter code ${dc.userCode} at ${dc.verificationUri}`);
+      pointsLogin = await api.pointsLinkWait();
+      say(`Redemptions enabled as ${pointsLogin}.`);
+    } catch (e) {
+      say(String(e), true);
+    } finally {
+      pointsBusy = false;
+    }
+  }
+
+  async function unlinkPoints() {
+    await api.pointsUnlink();
+    pointsLogin = null;
+    say('Redemptions account unlinked.');
+  }
 
   function say(text: string, err = false) {
     msg = text;
@@ -87,6 +113,20 @@
           {busy ? 'Waiting for browser…' : 'Connect Twitch'}
         </button>
       {/if}
+
+      <div class="sub-row">
+        <div>
+          <div class="sub-label">Channel-point redemptions</div>
+          <div class="sub-note">
+            {pointsLogin ? `Linked as ${pointsLogin}` : 'Optional. Lets you spend points on rewards. Used only when you click a reward.'}
+          </div>
+        </div>
+        {#if pointsLogin}
+          <button class="btn" onclick={unlinkPoints}>Unlink</button>
+        {:else}
+          <button class="btn" onclick={linkPoints} disabled={pointsBusy}>{pointsBusy ? 'Linking…' : 'Link'}</button>
+        {/if}
+      </div>
     </section>
 
     <section>
@@ -228,5 +268,25 @@
   }
   .btn {
     justify-self: start;
+  }
+  .sub-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-top: 1px dashed var(--line);
+    padding-top: 12px;
+    margin-top: 4px;
+  }
+  .sub-row > div {
+    flex: 1;
+  }
+  .sub-label {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sub-note {
+    font-size: 12px;
+    color: var(--faint);
+    line-height: 1.4;
   }
 </style>

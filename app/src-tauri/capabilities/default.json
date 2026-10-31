@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Dashboard + channel windows",
-  "windows": ["main", "chan-*"],
-  "permissions": ["core:default", "opener:default"]
+  "windows": ["main", "chan-*", "redeem-*"],
+  "permissions": ["core:default", "opener:default", "opener:allow-open-url"]
 }
