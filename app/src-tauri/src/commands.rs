@@ -253,3 +253,11 @@ pub async fn youtube_logout(app: AppHandle, state: State<'_, AppState>) -> CmdRe
     push_snapshot(&app, &state).await;
     Ok(())
 }
+
+// ---------- Phase 7: stream summary (local stats) ----------
+
+#[tauri::command]
+pub async fn stream_summary(state: State<'_, AppState>, provider: ProviderId, channel: String) -> CmdResult<Option<crate::summary::History>> {
+    let key = format!("{}:{}", provider_key(provider), channel);
+    Ok(state.summary.lock().await.get(&key).cloned())
+}

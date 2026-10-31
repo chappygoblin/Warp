@@ -10,6 +10,7 @@ use tokio::sync::{Mutex, Notify, RwLock};
 
 use crate::providers::{kick::Kick, twitch::Twitch, youtube::YouTube, Account, LiveStream, Provider, ProviderId};
 use crate::chat::ChatHub;
+use crate::summary::History;
 use crate::settings::Settings;
 
 /// Last known result of polling one provider.
@@ -57,6 +58,8 @@ pub struct AppState {
     pub chat: ChatHub,
     /// Open channel-window keys; last = most recently focused (audio).
     pub channel_windows: Mutex<Vec<String>>,
+    /// Per-channel live history for the summary panel.
+    pub summary: Mutex<HashMap<String, History>>,
 }
 
 impl AppState {
@@ -92,6 +95,7 @@ impl AppState {
             poke: Notify::new(),
             chat: ChatHub::default(),
             channel_windows: Mutex::new(Vec::new()),
+            summary: Mutex::new(HashMap::new()),
         })
     }
 

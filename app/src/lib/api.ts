@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Account, ChatMessage, DeviceCode, ProviderId, RewardList, SettingsView, Snapshot, UiPrefs } from './types';
+import type { Account, ChatMessage, DeviceCode, ProviderId, RewardList, SettingsView, Snapshot, StreamSummary, UiPrefs } from './types';
 
 export const api = {
   snapshot: () => invoke<Snapshot>('get_snapshot'),
@@ -41,5 +41,7 @@ export const api = {
   openRedeem: (provider: ProviderId, channel: string, displayName: string) =>
     invoke<void>('open_redeem', { provider, channel, displayName }),
   pointsStatus: () => invoke<string | null>('points_status'),
+  streamSummary: (provider: ProviderId, channel: string) =>
+    invoke<StreamSummary | null>('stream_summary', { provider, channel }),
   openExternal: (url: string) => invoke<void>('open_url', { url }),
 };

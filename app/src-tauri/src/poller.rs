@@ -30,6 +30,7 @@ pub fn spawn(app: AppHandle) {
                     Ok(live) => {
                         failures.remove(&id);
                         next_try.remove(&id);
+                        crate::summary::record(&mut *st.summary.lock().await, &live);
                         let mut res = st.results.write().await;
                         let r = res.entry(id).or_default();
                         tracing::debug!(provider = ?id, count = live.len(), "poll ok");

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Chat from './Chat.svelte';
   import Redemptions from './Redemptions.svelte';
+  import Summary from './Summary.svelte';
   import { api } from '../lib/api';
   import type { ChannelRef } from '../lib/types';
 
@@ -8,7 +9,7 @@
   // window (the drawer offers it; a popout window itself doesn't).
   let { channel, canSend = false, showPopout = true }: { channel: ChannelRef; canSend?: boolean; showPopout?: boolean } = $props();
 
-  let tab = $state<'chat' | 'redeem'>('chat');
+  let tab = $state<'chat' | 'redeem' | 'info'>('chat');
   const key = $derived(`${channel.provider}:${channel.login}`);
 
   function popOutRedeem() {
@@ -20,6 +21,7 @@
   <div class="tabs">
     <button class:active={tab === 'chat'} onclick={() => (tab = 'chat')}>Chat</button>
     <button class:active={tab === 'redeem'} onclick={() => (tab = 'redeem')}>Redeem</button>
+    <button class:active={tab === 'info'} onclick={() => (tab = 'info')}>Info</button>
     <span class="who">{channel.displayName}</span>
     {#if showPopout && tab === 'redeem'}
       <button class="pop" title="Pop out redemptions" aria-label="Pop out" onclick={popOutRedeem}>⧉</button>
@@ -30,8 +32,10 @@
     {#key key}
       {#if tab === 'chat'}
         <Chat {channel} {canSend} />
-      {:else}
+      {:else if tab === 'redeem'}
         <Redemptions {channel} />
+      {:else}
+        <Summary {channel} />
       {/if}
     {/key}
   </div>

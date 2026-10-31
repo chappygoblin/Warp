@@ -18,6 +18,7 @@ mod providers;
 mod secrets;
 mod settings;
 mod state;
+mod summary;
 mod windows;
 
 use tauri::Manager;
@@ -66,6 +67,7 @@ pub fn run() {
             commands::open_url,
             commands::youtube_login,
             commands::youtube_logout,
+            commands::stream_summary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

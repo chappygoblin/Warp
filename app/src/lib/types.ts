@@ -100,5 +100,16 @@ export interface DeviceCode {
   verificationUri: string;
 }
 
+export interface StreamSummary {
+  title: string;
+  category: string;
+  startedAt: string;
+  viewers: number;
+  viewerSamples: { t: number; v: number }[];
+  titleHistory: { t: number; text: string }[];
+  categoryHistory: { t: number; text: string }[];
+  firstSeen: number;
+}
+
 /** Phase in which each not-yet-built provider arrives (spec §6). */
 export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };
