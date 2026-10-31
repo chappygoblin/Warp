@@ -14,6 +14,7 @@ class Store {
   drawerOpen = $state(false);
   /** Open channel-window keys. While any is open, the dashboard is muted. */
   channelWindows = $state<string[]>([]);
+  favorites = new SvelteSet<string>();
   /** Ticks every 30s so uptime labels refresh. */
   now = $state(Date.now());
 
@@ -29,6 +30,9 @@ class Store {
     } catch (e) {
       console.warn('ui prefs unavailable', e);
     }
+    try {
+      for (const k of await api.getFavorites()) this.favorites.add(k);
+    } catch { /* ignore */ }
     this.snapshot = await api.snapshot();
     await api.onLive((s) => (this.snapshot = s));
     await api.onChannels((keys) => (this.channelWindows = keys));
@@ -52,6 +56,17 @@ class Store {
   select(ref: ChannelRef) {
     this.selected = ref;
     this.drawerOpen = true;
+  }
+
+  isFavorite(key: string) {
+    return this.favorites.has(key);
+  }
+
+  toggleFavorite(key: string) {
+    const on = !this.favorites.has(key);
+    if (on) this.favorites.add(key);
+    else this.favorites.delete(key);
+    api.toggleFavorite(key, on).catch((e) => console.warn('favorite save failed', e));
   }
 
   toggleMute(key: string) {

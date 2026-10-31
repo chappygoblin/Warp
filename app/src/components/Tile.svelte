@@ -42,6 +42,13 @@
 
     <span class="live-pill">LIVE · {uptime(stream.startedAt, store.now)}</span>
     <span class="viewers">{compact(stream.viewers)}</span>
+    <button
+      class="fav"
+      class:on={store.isFavorite(key)}
+      title={store.isFavorite(key) ? 'Notifying when live' : 'Notify me when this channel goes live'}
+      aria-label="Toggle go-live alert"
+      onclick={(e) => { e.stopPropagation(); store.toggleFavorite(key); }}
+    >{store.isFavorite(key) ? '★' : '☆'}</button>
     <button class="expand" title="Open in its own window" aria-label="Open window" onclick={(e) => { e.stopPropagation(); openWindow(); }}>
       <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M4 4h7V2H2v9h2V4zm16 16h-7v2h9v-9h-2v7zM4 20v-7H2v9h9v-2H4zM20 4v7h2V2h-9v2h7z" /></svg>
     </button>
@@ -142,8 +149,28 @@
   .expand {
     right: 50px;
   }
+  .fav {
+    position: absolute;
+    bottom: 8px;
+    right: 92px;
+    z-index: 4;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: rgba(8, 10, 14, 0.82);
+    color: var(--dim);
+    font-size: 16px;
+    line-height: 1;
+  }
+  .fav.on {
+    color: var(--warn);
+  }
   .expand:hover,
-  .speaker:hover {
+  .speaker:hover,
+  .fav:hover {
     color: var(--text);
   }
   .speaker.on {

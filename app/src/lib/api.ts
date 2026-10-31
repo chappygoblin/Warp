@@ -43,5 +43,9 @@ export const api = {
   pointsStatus: () => invoke<string | null>('points_status'),
   streamSummary: (provider: ProviderId, channel: string) =>
     invoke<StreamSummary | null>('stream_summary', { provider, channel }),
+  getFavorites: () => invoke<string[]>('get_favorites'),
+  toggleFavorite: (key: string, on: boolean) => invoke<void>('toggle_favorite', { key, on }),
+  setAutostart: (enabled: boolean) => invoke<void>('set_autostart', { enabled }),
+  autostartEnabled: () => invoke<boolean>('autostart_enabled'),
   openExternal: (url: string) => invoke<void>('open_url', { url }),
 };

@@ -10,6 +10,7 @@
   let googleId = $state('');
   let googleSecret = $state('');
   let kickText = $state('');
+  let autostart = $state(false);
   let busy = $state(false);
   let ytBusy = $state(false);
   let msg = $state('');
@@ -40,6 +41,7 @@
     googleSecret = s.googleClientSecret;
     kickText = s.kickChannels.join(', ');
     pointsLogin = await api.pointsStatus().catch(() => null);
+    autostart = await api.autostartEnabled().catch(() => false);
   });
 
   async function linkPoints() {
@@ -109,6 +111,17 @@
   async function disconnectYouTube() {
     await api.youtubeLogout();
     say('Disconnected from YouTube.');
+  }
+
+  async function toggleAutostart(e: Event) {
+    const on = (e.target as HTMLInputElement).checked;
+    try {
+      await api.setAutostart(on);
+      autostart = on;
+    } catch (err) {
+      say(String(err), true);
+      autostart = await api.autostartEnabled().catch(() => false);
+    }
   }
 
   function onKey(e: KeyboardEvent) {
@@ -215,6 +228,11 @@
         Check for live channels every (seconds)
         <input type="number" min="30" max="900" bind:value={pollSecs} />
       </label>
+      <label class="check">
+        <input type="checkbox" checked={autostart} onchange={toggleAutostart} />
+        Start MultiStream when I sign in to Windows (starts minimised to the tray)
+      </label>
+      <p class="hint">Closing the window hides MultiStream to the system tray; use the tray icon to quit.</p>
       <button class="btn" onclick={save}>Save</button>
     </section>
 
@@ -372,5 +390,18 @@
   textarea:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  .check {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--dim);
+    line-height: 1.4;
+  }
+  .check input {
+    width: auto;
+    margin-top: 1px;
   }
 </style>

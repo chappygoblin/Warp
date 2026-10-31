@@ -19,13 +19,19 @@ mod secrets;
 mod settings;
 mod state;
 mod summary;
+mod tray;
 mod windows;
 
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .register_asynchronous_uri_scheme_protocol("hls", |ctx, request, responder| {
             let http = ctx.app_handle().state::<state::AppState>().http.clone();
             tauri::async_runtime::spawn(async move {
@@ -39,8 +45,24 @@ pub fn run() {
             }
             let st = state::AppState::load(&handle)?;
             app.manage(st);
+            tray::build(&handle)?;
+            // Start minimised to tray when launched at login.
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             poller::spawn(handle);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it to the tray instead of quitting.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
@@ -68,6 +90,10 @@ pub fn run() {
             commands::youtube_login,
             commands::youtube_logout,
             commands::stream_summary,
+            commands::toggle_favorite,
+            commands::get_favorites,
+            commands::set_autostart,
+            commands::autostart_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

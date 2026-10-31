@@ -261,3 +261,40 @@ pub async fn stream_summary(state: State<'_, AppState>, provider: ProviderId, ch
     let key = format!("{}:{}", provider_key(provider), channel);
     Ok(state.summary.lock().await.get(&key).cloned())
 }
+
+// ---------- Phase 8: favorites (go-live alerts) + autostart ----------
+
+#[tauri::command]
+pub async fn get_favorites(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    Ok(state.settings.read().await.favorites.clone())
+}
+
+/// Toggle a "provider:login" key in the favorites (go-live notify) set.
+#[tauri::command]
+pub async fn toggle_favorite(state: State<'_, AppState>, key: String, on: bool) -> CmdResult<()> {
+    {
+        let mut s = state.settings.write().await;
+        s.favorites.retain(|k| k != &key);
+        if on {
+            s.favorites.push(key);
+        }
+    }
+    state.save_settings().await.map_err(e2s)
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let mgr = app.autolaunch();
+    if enabled {
+        mgr.enable().map_err(|e| e2s(anyhow::anyhow!(e)))
+    } else {
+        mgr.disable().map_err(|e| e2s(anyhow::anyhow!(e)))
+    }
+}
+
+#[tauri::command]
+pub fn autostart_enabled(app: AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e2s(anyhow::anyhow!(e)))
+}
