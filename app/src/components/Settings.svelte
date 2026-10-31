@@ -253,8 +253,10 @@
     right: 0;
     bottom: 0;
     width: min(440px, 100vw);
-    background: var(--panel);
-    border-left: 1px solid var(--line);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
+    border-left: 1px solid var(--glass-border);
     z-index: 41;
     padding: 18px 22px;
     overflow-y: auto;

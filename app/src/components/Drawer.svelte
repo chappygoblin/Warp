@@ -36,8 +36,10 @@
     right: 0;
     bottom: 0;
     width: 0;
-    background: var(--panel);
-    border-left: 1px solid var(--line);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
+    border-left: 1px solid var(--glass-border);
     z-index: 15;
     transition: width 0.18s ease;
   }
@@ -53,7 +55,9 @@
     border: 1px solid var(--line);
     border-right: none;
     border-radius: 8px 0 0 8px;
-    background: var(--panel);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
     color: var(--dim);
     display: flex;
     flex-direction: column;

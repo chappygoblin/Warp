@@ -90,8 +90,10 @@
     align-items: center;
     gap: 12px;
     padding: 10px 14px;
-    background: var(--panel);
-    border-top: 1px solid var(--line);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
+    border-top: 1px solid var(--glass-border);
   }
   .name {
     font-weight: 700;
@@ -107,7 +109,9 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border-left: 1px solid var(--line);
-    background: var(--panel);
+    border-left: 1px solid var(--glass-border);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
   }
 </style>

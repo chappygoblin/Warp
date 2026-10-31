@@ -251,8 +251,10 @@
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 51;
-    background: var(--panel);
-    border: 1px solid var(--line);
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+    backdrop-filter: blur(var(--blur)) saturate(180%);
+    border: 1px solid var(--glass-border);
     border-radius: 12px;
     padding: 18px;
     width: min(320px, 90vw);

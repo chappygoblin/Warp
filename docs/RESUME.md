@@ -9,32 +9,44 @@ Last updated: 2026-09-01. Read this to pick the project back up in a new session
 Rebuild in Rust + Tauri v2 per `docs/BUILD_SPEC_V2.md`. UI = Svelte 5. All in `app/`.
 
 **Scope note:** the old "phase 2" (background watch-time simulation + invisible
-auto-claim of bonus points) was REMOVED from the project on 2026-10-31 and must
-not be rebuilt — see BUILD_SPEC_V2 "Decisions locked". The old Electron miner in
-`src/` stays in history only.
+auto-claim) was REMOVED on 2026-10-31 and must not be rebuilt (BUILD_SPEC_V2
+"Decisions locked").
 
-Phase status:
-- Phase 1 — DONE, **TO TEST** (`CHANGES_8`): Twitch browser-OAuth (token in
-  Windows Credential Manager), Helix followed-live poll, dashboard sections,
-  native low-bitrate HLS tiles (hls:// proxy), mute all / per-tile unmute.
-- Phase 3 — DONE, **TO TEST** (`CHANGES_9`): double-click tile -> channel OS
-  window (video left, native chat right); opening mutes the dashboard, closing
-  restores; multi-window audio follows focus; native Twitch chat (IRC-WS,
-  emotes/badges) in a collapsible right drawer + in channel windows.
-- Phase 4 — DONE, **TO TEST** (`CHANGES_10`): manual channel-point redemptions
-  (Twitch), user-initiated only. Optional device-code link in Settings or the
-  panel; Redeem tab in the drawer + channel window; pop-out window.
-- Phases 5/6/7/8: YouTube, Kick, stream summary, installer+tray. (No phase 2.)
+### All phases built (compile/clippy/test/build green on Linux). NONE run on Windows yet.
+- P1 Twitch auth + live + native HLS tiles + mute all (`CHANGES_8`)
+- P3 channel windows + native chat + chat drawer + dashboard mute/restore (`CHANGES_9`)
+- P4 manual Twitch redemptions (device-code link, panel, popout) (`CHANGES_10`)
+- P5 YouTube (Google OAuth, quota-free /live, HLS, liveChat) (`CHANGES_11`)
+- P6 Kick (manual slug list, v2 API, Pusher chat read) (`CHANGES_12`)
+- P7 stream summary (viewer sparkline, chat pulse, change log) (`CHANGES_13`)
+- P8 go-live alerts (★ favorites) + tray + start-with-Windows (`CHANGES_14`)
+- Liquid Glass UI overhaul via the apple-design skill (`CHANGES_15`, `DESIGN_REVIEW.md`)
 
-### Phase 1 + 3 test checklist (run `cd app; npm install; npm run app:dev`)
-1. Window opens; Settings -> paste Twitch Client ID -> Connect Twitch (browser).
-2. Twitch section fills with live follows; low-res tiles play video.
-3. Mute all / per-tile unmute; unmuted tiles + collapsed sections survive restart.
-4. Double-click a tile -> channel window (video + chat). Dashboard goes silent;
-   closing the window restores prior mute. Two windows: focused one has audio.
-5. Chat streams with emotes/badges; sending works once Twitch is connected.
-6. Drawer tab (right edge) opens; single-click a tile points chat at it.
-7. Logs: %LOCALAPPDATA%\com.chappy.multistream\logs\ if anything fails.
+### TEST TOMORROW (needs the user — all sign-ins need YOUR passwords)
+Run: `cd app; npm install; npm run app:dev` (first Rust build = a few min).
+1. Twitch: Settings → paste Client ID → Connect Twitch → section fills → tiles play.
+2. Mute all / per-tile unmute; unmuted + collapsed survive restart.
+3. Double-click a tile → channel window (video + chat); dashboard mutes, restores on close; multi-window audio follows focus.
+4. Chat streams (emotes/badges); sending works once connected.
+5. Redemptions: Settings → link (device code) → Redeem tab lists rewards + balance → click redeems; popout works.
+6. YouTube: paste Google desktop client → Connect → live subs appear → tiles play → chat.
+7. Kick: Settings → add slugs → live tiles → play → chat.
+8. Summary (Info tab): uptime, viewer sparkline, chat pulse.
+9. ★ a channel → when it goes live, a Windows notification; tray close/show/quit; autostart toggle.
+10. Look: Liquid Glass on bars/drawer/panels only; light + dark (switch Windows theme); check contrast of glass bars over a BRIGHT stream.
+
+### FLAGS (known risks to revisit)
+- **Kick / Cloudflare:** `kick.com/api/v2` may 403 the app (bot protection). If
+  Kick never goes live or chat won't connect, that's it — see `CHANGES_12` for
+  options (route via a browser session / TLS-spoof client / official API).
+- **Twitch redemptions + playback use unofficial GQL** (accepted risk): the
+  persisted-query hash / integrity flow can break on Twitch changes; isolated in
+  `providers/twitch/{playback,points}.rs`.
+- **YouTube chat uses quota**; it connects only for the open channel.
+- **Design blind spots** (no running UI seen): real-pixel contrast, glass over
+  bright video, light mode — see `DESIGN_REVIEW.md`.
+- Could NOT do live functional testing autonomously: every provider needs an
+  interactive sign-in with the user's own credentials.
 
 Everything below is the legacy Electron history.
 

@@ -1,16 +1,69 @@
+/* MultiStream — Liquid Glass theme.
+ * Per the apple-design skill: Liquid Glass / translucency lives only on the
+ * floating functional layer (top bar, drawer, panels, tray-like surfaces),
+ * never in content (tiles, video, chat log). Semantic tokens, light + dark via
+ * the OS (no in-app appearance switch), and reduced-transparency / reduced-
+ * motion fallbacks. One signature element: the glass command bar + the accent
+ * glow on the audible tile. */
+
 :root {
-  --bg: #0b0d12;
-  --panel: #12151d;
-  --line: #222734;
-  --text: #e8eaf0;
-  --dim: #a3a9b8;
-  --faint: #6c7385;
-  --accent: #50a0ff;
-  --accent-line: #2f4f7a;
-  --ok: #4fd18b;
-  --warn: #ffb547;
+  color-scheme: light dark;
+
+  /* Content layers (solid) */
+  --bg: #0a0c11;
+  --bg-2: #0e1118;
+  --panel: #141824; /* solid content surface (tiles, inputs) */
+  --panel-2: #1a1f2c;
+  --line: #242a38; /* content hairline */
+
+  /* Floating glass layer */
+  --glass: rgba(22, 27, 38, 0.6);
+  --glass-strong: rgba(14, 17, 24, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --blur: 28px;
+
+  /* Ink */
+  --text: #eef0f6;
+  --dim: #b2b8c6;
+  --faint: #828b9e;
+
+  /* Accent + signals */
+  --accent: #5aa2ff;
+  --accent-weak: rgba(90, 162, 255, 0.16);
+  --accent-line: #35507e;
+  --ok: #49d68a;
+  --warn: #ffb648;
+  --danger: #ff5a6a;
+
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow: 0 16px 50px -18px rgba(0, 0, 0, 0.7);
   --mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
-  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #eef0f5;
+    --bg-2: #e6e9f0;
+    --panel: #ffffff;
+    --panel-2: #f5f6f9;
+    --line: #e2e5ec;
+
+    --glass: rgba(255, 255, 255, 0.62);
+    --glass-strong: rgba(255, 255, 255, 0.82);
+    --glass-border: rgba(0, 0, 0, 0.1);
+    --glass-highlight: rgba(255, 255, 255, 0.7);
+
+    --text: #15181f;
+    --dim: #434a5a;
+    --faint: #6a7281;
+
+    --accent: #0a6cff;
+    --accent-weak: rgba(10, 108, 255, 0.12);
+    --accent-line: #9cc2ff;
+    --shadow: 0 14px 40px -18px rgba(20, 30, 60, 0.3);
+  }
 }
 
 * {
@@ -21,8 +74,13 @@ html,
 body {
   margin: 0;
   background: var(--bg);
+  /* A soft aurora so the glass has something to refract. */
+  background-image:
+    radial-gradient(1200px 600px at 12% -5%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, #a970ff 12%, transparent), transparent 55%);
+  background-attachment: fixed;
   color: var(--text);
-  font: 14px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font: 14px/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -31,17 +89,32 @@ button {
   cursor: pointer;
 }
 
+/* Liquid Glass material for floating surfaces. */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+  backdrop-filter: blur(var(--blur)) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow), inset 0 1px 0 var(--glass-highlight);
+}
+
+/* Buttons */
 .btn {
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
   padding: 7px 13px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 560;
+  transition: border-color 0.15s, background 0.15s, transform 0.06s;
 }
 .btn:hover:not(:disabled) {
   border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 .btn:disabled {
   opacity: 0.45;
@@ -49,8 +122,12 @@ button {
 }
 .btn.primary {
   background: var(--accent);
-  border-color: var(--accent);
-  color: #0b0d12;
+  border-color: transparent;
+  color: #061222;
+  font-weight: 650;
+}
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, white);
 }
 .btn.icon {
   padding: 6px 8px;
@@ -58,10 +135,34 @@ button {
   place-items: center;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--line);
-  border-radius: 5px;
+  background: color-mix(in srgb, var(--faint) 45%, transparent);
+  border-radius: 6px;
+}
+
+/* Honour the system accessibility settings the skill calls out. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  body {
+    background-image: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
 }
