@@ -39,4 +39,5 @@ export const api = {
   openRedeem: (provider: ProviderId, channel: string, displayName: string) =>
     invoke<void>('open_redeem', { provider, channel, displayName }),
   pointsStatus: () => invoke<string | null>('points_status'),
+  openExternal: (url: string) => invoke<void>('open_url', { url }),
 };

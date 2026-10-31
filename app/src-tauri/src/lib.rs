@@ -62,6 +62,7 @@ pub fn run() {
             commands::redeem_reward,
             commands::open_redeem,
             commands::points_status,
+            commands::open_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

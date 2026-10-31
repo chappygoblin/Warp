@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { openUrl } from '@tauri-apps/plugin-opener';
   import { api } from '../lib/api';
   import { compact } from '../lib/store.svelte';
   import type { ChannelRef, DeviceCode, Reward, RewardList } from '../lib/types';
@@ -33,7 +32,7 @@
   async function link() {
     try {
       linking = await api.pointsLinkStart();
-      await openUrl(linking.verificationUri);
+      await api.openExternal(linking.verificationUri);
       await api.pointsLinkWait(); // resolves when approved
       linking = null;
       await load();

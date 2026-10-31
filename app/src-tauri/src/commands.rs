@@ -208,3 +208,9 @@ pub async fn open_redeem(app: AppHandle, provider: ProviderId, channel: String, 
 pub async fn points_status(state: State<'_, AppState>) -> CmdResult<Option<String>> {
     Ok(state.twitch.points.linked_login().await)
 }
+
+/// Open a URL in the user's default browser (used by the redemptions link flow).
+#[tauri::command]
+pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
+    app.opener().open_url(url, None::<&str>).map_err(|e| e2s(anyhow::anyhow!(e)))
+}
