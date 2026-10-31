@@ -44,11 +44,6 @@ impl ChatHub {
     pub async fn open(&self, app: &AppHandle, key: String) -> anyhow::Result<()> {
         let (provider, channel) = split_key(&key).ok_or_else(|| anyhow!("bad channel key"))?;
         let ev = format!("chat:{key}");
-        if provider == ProviderId::Kick {
-            let _ = app.emit(&ev, ChatMessage::system("Kick chat arrives in build phase 6."));
-            bail!("chat not supported for {provider:?} yet");
-        }
-
         let mut conns = self.conns.lock().await;
         if let Some(c) = conns.get_mut(&key) {
             c.refs += 1;
@@ -68,7 +63,10 @@ impl ChatHub {
                 let yt = st.youtube.clone();
                 tauri::async_runtime::spawn(async move { yt.run_chat(handle, ev, channel, rx).await })
             }
-            ProviderId::Kick => unreachable!(),
+            ProviderId::Kick => {
+                let kick = st.kick.clone();
+                tauri::async_runtime::spawn(async move { kick.run_chat(handle, ev, channel, rx).await })
+            }
         };
         conns.insert(key, Conn { refs: 1, outgoing: tx, task });
         Ok(())

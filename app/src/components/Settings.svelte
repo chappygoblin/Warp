@@ -9,6 +9,7 @@
   let pollSecs = $state(90);
   let googleId = $state('');
   let googleSecret = $state('');
+  let kickText = $state('');
   let busy = $state(false);
   let ytBusy = $state(false);
   let msg = $state('');
@@ -18,7 +19,13 @@
   const youtube = $derived(store.snapshot?.providers.find((p) => p.id === 'youtube'));
 
   function settingsPayload() {
-    return { twitchClientId: clientId, pollSecs, googleClientId: googleId, googleClientSecret: googleSecret };
+    return {
+      twitchClientId: clientId,
+      pollSecs,
+      googleClientId: googleId,
+      googleClientSecret: googleSecret,
+      kickChannels: kickText.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+    };
   }
 
   // Redemptions use a separate, optional Twitch sign-in (see Redemptions panel).
@@ -31,6 +38,7 @@
     pollSecs = s.pollSecs;
     googleId = s.googleClientId;
     googleSecret = s.googleClientSecret;
+    kickText = s.kickChannels.join(', ');
     pointsLogin = await api.pointsStatus().catch(() => null);
   });
 
@@ -189,7 +197,16 @@
     </section>
     <section>
       <h3><span class="dot kk"></span>Kick</h3>
-      <p class="hint">Arrives in build phase 6.</p>
+      <label>
+        Channels to watch
+        <textarea bind:value={kickText} rows="2" placeholder="xqc, trainwreckstv, …" spellcheck="false"></textarea>
+      </label>
+      <p class="hint">
+        Kick has no “followed” list here, so add the channel slugs you want to watch (comma or
+        space separated). Live status, video and chat come from Kick directly — if they don't load,
+        Kick's bot protection may be blocking the app (flagged to revisit).
+      </p>
+      <button class="btn" onclick={save}>Save channels</button>
     </section>
 
     <section>
@@ -342,5 +359,18 @@
     font-size: 12px;
     color: var(--faint);
     line-height: 1.4;
+  }
+  textarea {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font: 13px var(--mono);
+    resize: vertical;
+  }
+  textarea:focus {
+    outline: none;
+    border-color: var(--accent);
   }
 </style>

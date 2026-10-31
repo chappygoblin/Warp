@@ -33,6 +33,7 @@ pub struct SettingsView {
     poll_secs: u64,
     google_client_id: String,
     google_client_secret: String,
+    kick_channels: Vec<String>,
 }
 
 #[tauri::command]
@@ -44,6 +45,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> CmdResult<SettingsView>
         poll_secs: s.poll_secs,
         google_client_id: s.google_client_id.clone(),
         google_client_secret: s.google_client_secret.clone(),
+        kick_channels: s.kick_channels.clone(),
     })
 }
 
@@ -54,6 +56,7 @@ pub async fn save_settings(
     poll_secs: u64,
     google_client_id: String,
     google_client_secret: String,
+    kick_channels: Vec<String>,
 ) -> CmdResult<()> {
     {
         let mut s = state.settings.write().await;
@@ -61,6 +64,7 @@ pub async fn save_settings(
         s.poll_secs = poll_secs.clamp(30, 900);
         s.google_client_id = google_client_id.trim().to_string();
         s.google_client_secret = google_client_secret.trim().to_string();
+        s.kick_channels = kick_channels.into_iter().map(|x| x.trim().trim_start_matches('@').to_lowercase()).filter(|x| !x.is_empty()).collect();
     }
     state.save_settings().await.map_err(e2s)?;
     state.poke.notify_one();

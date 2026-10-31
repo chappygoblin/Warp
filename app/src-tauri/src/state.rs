@@ -47,7 +47,6 @@ pub struct AppState {
     pub settings_path: PathBuf,
     pub twitch: Arc<Twitch>,
     pub youtube: Arc<YouTube>,
-    #[allow(dead_code)] // used from phase 6 (Kick chat)
     pub kick: Arc<Kick>,
     /// Dashboard section order = this order.
     pub providers: Vec<Arc<dyn Provider>>,
@@ -77,7 +76,7 @@ impl AppState {
 
         let twitch = Arc::new(Twitch::new(http.clone(), settings.clone()));
         let youtube = Arc::new(YouTube::new(http.clone(), settings.clone()));
-        let kick = Arc::new(Kick);
+        let kick = Arc::new(Kick::new(http.clone(), settings.clone()));
         let providers: Vec<Arc<dyn Provider>> =
             vec![twitch.clone(), youtube.clone(), kick.clone()];
 

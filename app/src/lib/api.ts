@@ -5,7 +5,7 @@ import type { Account, ChatMessage, DeviceCode, ProviderId, RewardList, Settings
 export const api = {
   snapshot: () => invoke<Snapshot>('get_snapshot'),
   settings: () => invoke<SettingsView>('get_settings'),
-  saveSettings: (p: { twitchClientId: string; pollSecs: number; googleClientId: string; googleClientSecret: string }) =>
+  saveSettings: (p: { twitchClientId: string; pollSecs: number; googleClientId: string; googleClientSecret: string; kickChannels: string[] }) =>
     invoke<void>('save_settings', p),
   uiPrefs: () => invoke<UiPrefs | null>('get_ui_prefs'),
   setUiPrefs: (prefs: UiPrefs) => invoke<void>('set_ui_prefs', { prefs }),

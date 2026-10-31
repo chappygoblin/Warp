@@ -16,6 +16,8 @@ pub struct Settings {
     pub google_client_secret: String,
     /// YouTube channelIds never swept for live status.
     pub youtube_exclude: Vec<String>,
+    /// Kick channel slugs to watch (manual list; Kick has no followed API here).
+    pub kick_channels: Vec<String>,
     /// Opaque UI preferences blob owned by the frontend
     /// (section order/collapse, unmuted tiles, ...).
     pub ui: serde_json::Value,
@@ -29,6 +31,7 @@ impl Default for Settings {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             youtube_exclude: Vec::new(),
+            kick_channels: Vec::new(),
             ui: serde_json::Value::Null,
         }
     }

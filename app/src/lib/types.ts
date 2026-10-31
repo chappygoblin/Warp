@@ -42,6 +42,7 @@ export interface SettingsView {
   pollSecs: number;
   googleClientId: string;
   googleClientSecret: string;
+  kickChannels: string[];
 }
 
 /** Frontend-owned prefs persisted by the core (settings.json -> ui). */
