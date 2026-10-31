@@ -43,9 +43,9 @@ impl ChatHub {
     /// Add a viewer for `key`'s chat, opening the connection if needed.
     pub async fn open(&self, app: &AppHandle, key: String) -> anyhow::Result<()> {
         let (provider, channel) = split_key(&key).ok_or_else(|| anyhow!("bad channel key"))?;
-        if provider != ProviderId::Twitch {
-            // Non-Twitch chat arrives in later phases; show a one-line notice.
-            let _ = app.emit(&format!("chat:{key}"), ChatMessage::system("Chat for this service is coming in a later build phase."));
+        let ev = format!("chat:{key}");
+        if provider == ProviderId::Kick {
+            let _ = app.emit(&ev, ChatMessage::system("Kick chat arrives in build phase 6."));
             bail!("chat not supported for {provider:?} yet");
         }
 
@@ -56,11 +56,20 @@ impl ChatHub {
         }
 
         let (tx, rx) = mpsc::unbounded_channel::<String>();
-        let identity = app.state::<AppState>().twitch.chat_identity().await;
         let handle = app.clone();
-        let channel = channel.to_lowercase();
-        let ev = format!("chat:{key}");
-        let task = tauri::async_runtime::spawn(run_connection(handle, ev, channel, identity, rx));
+        let channel = channel.to_string();
+        let st = app.state::<AppState>();
+        let task = match provider {
+            ProviderId::Twitch => {
+                let identity = st.twitch.chat_identity().await;
+                tauri::async_runtime::spawn(run_connection(handle, ev, channel.to_lowercase(), identity, rx))
+            }
+            ProviderId::Youtube => {
+                let yt = st.youtube.clone();
+                tauri::async_runtime::spawn(async move { yt.run_chat(handle, ev, channel, rx).await })
+            }
+            ProviderId::Kick => unreachable!(),
+        };
         conns.insert(key, Conn { refs: 1, outgoing: tx, task });
         Ok(())
     }
@@ -81,8 +90,13 @@ impl ChatHub {
     pub async fn send(&self, key: &str, text: &str) -> anyhow::Result<()> {
         let conns = self.conns.lock().await;
         let c = conns.get(key).ok_or_else(|| anyhow!("not connected to {key}"))?;
-        let line = format!("PRIVMSG #{} :{}\r\n", split_key(key).map(|(_, c)| c).unwrap_or("").to_lowercase(), text.replace(['\r', '\n'], " "));
-        c.outgoing.send(line).map_err(|_| anyhow!("chat connection closed"))
+        let clean = text.replace(['\r', '\n'], " ");
+        // Twitch wants a raw IRC line; YouTube's loop takes the plain text.
+        let payload = match split_key(key) {
+            Some((ProviderId::Twitch, ch)) => format!("PRIVMSG #{} :{}\r\n", ch.to_lowercase(), clean),
+            _ => clean,
+        };
+        c.outgoing.send(payload).map_err(|_| anyhow!("chat connection closed"))
     }
 }
 

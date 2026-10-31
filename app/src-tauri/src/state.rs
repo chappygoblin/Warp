@@ -46,6 +46,9 @@ pub struct AppState {
     pub settings: Arc<RwLock<Settings>>,
     pub settings_path: PathBuf,
     pub twitch: Arc<Twitch>,
+    pub youtube: Arc<YouTube>,
+    #[allow(dead_code)] // used from phase 6 (Kick chat)
+    pub kick: Arc<Kick>,
     /// Dashboard section order = this order.
     pub providers: Vec<Arc<dyn Provider>>,
     pub results: RwLock<HashMap<ProviderId, PollResult>>,
@@ -73,14 +76,18 @@ impl AppState {
             .build()?;
 
         let twitch = Arc::new(Twitch::new(http.clone(), settings.clone()));
+        let youtube = Arc::new(YouTube::new(http.clone(), settings.clone()));
+        let kick = Arc::new(Kick);
         let providers: Vec<Arc<dyn Provider>> =
-            vec![twitch.clone(), Arc::new(YouTube), Arc::new(Kick)];
+            vec![twitch.clone(), youtube.clone(), kick.clone()];
 
         Ok(Self {
             http,
             settings,
             settings_path,
             twitch,
+            youtube,
+            kick,
             providers,
             results: RwLock::new(HashMap::new()),
             poke: Notify::new(),

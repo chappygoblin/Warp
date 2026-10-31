@@ -5,12 +5,14 @@ import type { Account, ChatMessage, DeviceCode, ProviderId, RewardList, Settings
 export const api = {
   snapshot: () => invoke<Snapshot>('get_snapshot'),
   settings: () => invoke<SettingsView>('get_settings'),
-  saveSettings: (twitchClientId: string, pollSecs: number) =>
-    invoke<void>('save_settings', { twitchClientId, pollSecs }),
+  saveSettings: (p: { twitchClientId: string; pollSecs: number; googleClientId: string; googleClientSecret: string }) =>
+    invoke<void>('save_settings', p),
   uiPrefs: () => invoke<UiPrefs | null>('get_ui_prefs'),
   setUiPrefs: (prefs: UiPrefs) => invoke<void>('set_ui_prefs', { prefs }),
   twitchLogin: () => invoke<Account>('twitch_login'),
   twitchLogout: () => invoke<void>('twitch_logout'),
+  youtubeLogin: () => invoke<Account>('youtube_login'),
+  youtubeLogout: () => invoke<void>('youtube_logout'),
   forcePoll: () => invoke<void>('force_poll'),
   playbackUrl: (provider: ProviderId, channel: string, quality: 'low' | 'source') =>
     invoke<string>('playback_url', { provider, channel, quality }),

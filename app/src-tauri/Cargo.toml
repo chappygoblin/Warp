@@ -29,6 +29,8 @@ url = "2"
 rand = "0.8"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+sha2 = "0.10"
+base64 = "0.22"
 
 # Tokens live in Windows Credential Manager. On other OSes (dev only) the
 # keyring crate falls back to an in-memory mock store.

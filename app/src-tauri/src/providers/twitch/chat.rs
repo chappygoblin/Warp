@@ -3,46 +3,10 @@
 //! from the Phase-1 login). We parse IRC tags into a normalised `ChatMessage`
 //! with inline emote fragments, so the UI renders chat itself — no embed.
 
-use serde::Serialize;
+pub use crate::chatmsg::{ChatMessage, Fragment};
 
 pub const WS_URL: &str = "wss://irc-ws.chat.twitch.tv:443";
 const EMOTE_CDN: &str = "https://static-cdn.jtvnw.net/emoticons/v2";
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum Fragment {
-    Text { text: String },
-    Emote { text: String, url: String },
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatMessage {
-    pub id: String,
-    pub login: String,
-    pub display_name: String,
-    pub color: Option<String>,
-    pub badges: Vec<String>,
-    pub fragments: Vec<Fragment>,
-    /// System line (notice, connection state) rather than a user message.
-    pub system: bool,
-    pub ts: i64,
-}
-
-impl ChatMessage {
-    pub fn system(text: impl Into<String>) -> Self {
-        Self {
-            id: format!("sys-{}", crate::poller::now_ms()),
-            login: String::new(),
-            display_name: String::new(),
-            color: None,
-            badges: Vec::new(),
-            fragments: vec![Fragment::Text { text: text.into() }],
-            system: true,
-            ts: crate::poller::now_ms(),
-        }
-    }
-}
 
 /// What one parsed IRC line asks the connection to do.
 pub enum Line {

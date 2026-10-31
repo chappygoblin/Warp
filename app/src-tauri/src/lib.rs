@@ -9,6 +9,7 @@
 //! - `settings` / `secrets` — JSON settings file + Windows Credential Manager tokens.
 
 mod chat;
+mod chatmsg;
 mod commands;
 mod hls;
 mod logging;
@@ -63,6 +64,8 @@ pub fn run() {
             commands::open_redeem,
             commands::points_status,
             commands::open_url,
+            commands::youtube_login,
+            commands::youtube_logout,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MultiStream");

@@ -31,6 +31,8 @@ pub struct SettingsView {
     twitch_client_id: String,
     twitch_redirect_uri: &'static str,
     poll_secs: u64,
+    google_client_id: String,
+    google_client_secret: String,
 }
 
 #[tauri::command]
@@ -40,15 +42,25 @@ pub async fn get_settings(state: State<'_, AppState>) -> CmdResult<SettingsView>
         twitch_client_id: s.twitch_client_id.clone(),
         twitch_redirect_uri: auth::REDIRECT_URI,
         poll_secs: s.poll_secs,
+        google_client_id: s.google_client_id.clone(),
+        google_client_secret: s.google_client_secret.clone(),
     })
 }
 
 #[tauri::command]
-pub async fn save_settings(state: State<'_, AppState>, twitch_client_id: String, poll_secs: u64) -> CmdResult<()> {
+pub async fn save_settings(
+    state: State<'_, AppState>,
+    twitch_client_id: String,
+    poll_secs: u64,
+    google_client_id: String,
+    google_client_secret: String,
+) -> CmdResult<()> {
     {
         let mut s = state.settings.write().await;
         s.twitch_client_id = twitch_client_id.trim().to_string();
         s.poll_secs = poll_secs.clamp(30, 900);
+        s.google_client_id = google_client_id.trim().to_string();
+        s.google_client_secret = google_client_secret.trim().to_string();
     }
     state.save_settings().await.map_err(e2s)?;
     state.poke.notify_one();
@@ -213,4 +225,27 @@ pub async fn points_status(state: State<'_, AppState>) -> CmdResult<Option<Strin
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e2s(anyhow::anyhow!(e)))
+}
+
+// ---------- Phase 5: YouTube (Google) auth ----------
+
+#[tauri::command]
+pub async fn youtube_login(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Account> {
+    let opener = app.clone();
+    let account = state
+        .youtube
+        .login(move |url| opener.opener().open_url(url, None::<&str>).map_err(|e| anyhow::anyhow!(e)))
+        .await
+        .map_err(e2s)?;
+    state.poke.notify_one();
+    push_snapshot(&app, &state).await;
+    Ok(account)
+}
+
+#[tauri::command]
+pub async fn youtube_logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.youtube.logout().await;
+    state.results.write().await.remove(&ProviderId::Youtube);
+    push_snapshot(&app, &state).await;
+    Ok(())
 }

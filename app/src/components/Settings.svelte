@@ -7,11 +7,19 @@
   let s = $state<SettingsView | null>(null);
   let clientId = $state('');
   let pollSecs = $state(90);
+  let googleId = $state('');
+  let googleSecret = $state('');
   let busy = $state(false);
+  let ytBusy = $state(false);
   let msg = $state('');
   let msgErr = $state(false);
 
   const twitch = $derived(store.snapshot?.providers.find((p) => p.id === 'twitch'));
+  const youtube = $derived(store.snapshot?.providers.find((p) => p.id === 'youtube'));
+
+  function settingsPayload() {
+    return { twitchClientId: clientId, pollSecs, googleClientId: googleId, googleClientSecret: googleSecret };
+  }
 
   // Redemptions use a separate, optional Twitch sign-in (see Redemptions panel).
   let pointsLogin = $state<string | null>(null);
@@ -21,6 +29,8 @@
     s = await api.settings();
     clientId = s.twitchClientId;
     pollSecs = s.pollSecs;
+    googleId = s.googleClientId;
+    googleSecret = s.googleClientSecret;
     pointsLogin = await api.pointsStatus().catch(() => null);
   });
 
@@ -51,7 +61,7 @@
   }
 
   async function save() {
-    await api.saveSettings(clientId, pollSecs);
+    await api.saveSettings(settingsPayload());
     say('Saved.');
   }
 
@@ -59,7 +69,7 @@
     busy = true;
     say('Finish signing in in your browser…');
     try {
-      await api.saveSettings(clientId, pollSecs);
+      await api.saveSettings(settingsPayload());
       const a = await api.twitchLogin();
       say(`Connected as ${a.displayName}.`);
     } catch (e) {
@@ -72,6 +82,25 @@
   async function disconnect() {
     await api.twitchLogout();
     say('Disconnected from Twitch.');
+  }
+
+  async function connectYouTube() {
+    ytBusy = true;
+    say('Finish signing in to Google in your browser…');
+    try {
+      await api.saveSettings(settingsPayload());
+      const a = await api.youtubeLogin();
+      say(`Connected YouTube as ${a.displayName}.`);
+    } catch (e) {
+      say(String(e), true);
+    } finally {
+      ytBusy = false;
+    }
+  }
+
+  async function disconnectYouTube() {
+    await api.youtubeLogout();
+    say('Disconnected from YouTube.');
   }
 
   function onKey(e: KeyboardEvent) {
@@ -131,7 +160,32 @@
 
     <section>
       <h3><span class="dot yt"></span>YouTube</h3>
-      <p class="hint">Arrives in build phase 5.</p>
+      {#if youtube?.account}
+        <div class="acct">
+          <div>
+            <div class="who">{youtube.account.displayName}</div>
+            <div class="sub">Connected</div>
+          </div>
+          <button class="btn" onclick={disconnectYouTube}>Disconnect</button>
+        </div>
+      {:else}
+        <label>
+          Google OAuth Client ID
+          <input bind:value={googleId} placeholder="…apps.googleusercontent.com" spellcheck="false" autocomplete="off" />
+        </label>
+        <label>
+          Client secret
+          <input bind:value={googleSecret} type="password" placeholder="Desktop client secret" spellcheck="false" autocomplete="off" />
+        </label>
+        <p class="hint">
+          A Google Cloud “Desktop app” OAuth client with the YouTube Data API v3 enabled. Uses a
+          loopback redirect (no fixed URL to register). Live detection reads channel <code>/live</code>
+          pages (no quota); chat uses the API.
+        </p>
+        <button class="btn primary" onclick={connectYouTube} disabled={ytBusy || !googleId.trim()}>
+          {ytBusy ? 'Waiting for browser…' : 'Connect YouTube'}
+        </button>
+      {/if}
     </section>
     <section>
       <h3><span class="dot kk"></span>Kick</h3>

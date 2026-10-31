@@ -40,6 +40,8 @@ export interface SettingsView {
   twitchClientId: string;
   twitchRedirectUri: string;
   pollSecs: number;
+  googleClientId: string;
+  googleClientSecret: string;
 }
 
 /** Frontend-owned prefs persisted by the core (settings.json -> ui). */

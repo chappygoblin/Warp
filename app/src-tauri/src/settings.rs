@@ -11,6 +11,11 @@ pub struct Settings {
     pub twitch_client_id: String,
     /// Live-detection poll interval in seconds (min 30).
     pub poll_secs: u64,
+    /// Google OAuth desktop client (YouTube). Secret is non-confidential (PKCE).
+    pub google_client_id: String,
+    pub google_client_secret: String,
+    /// YouTube channelIds never swept for live status.
+    pub youtube_exclude: Vec<String>,
     /// Opaque UI preferences blob owned by the frontend
     /// (section order/collapse, unmuted tiles, ...).
     pub ui: serde_json::Value,
@@ -21,6 +26,9 @@ impl Default for Settings {
         Self {
             twitch_client_id: String::new(),
             poll_secs: 90,
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            youtube_exclude: Vec::new(),
             ui: serde_json::Value::Null,
         }
     }
