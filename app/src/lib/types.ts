@@ -43,6 +43,7 @@ export interface SettingsView {
   googleClientId: string;
   googleClientSecret: string;
   kickChannels: string[];
+  seventvEmotes: boolean;
 }
 
 /** Frontend-owned prefs persisted by the core (settings.json -> ui). */
@@ -65,6 +66,11 @@ export interface ChatMessage {
   fragments: ChatFragment[];
   system: boolean;
   ts: number;
+  /** Twitch-only: present when this message replies to an earlier one. */
+  replyParentMsgId?: string | null;
+  replyParentUserLogin?: string | null;
+  replyParentDisplayName?: string | null;
+  replyParentMsgBody?: string | null;
 }
 
 /** A channel the drawer or a channel window is pointed at. */
@@ -113,3 +119,33 @@ export interface StreamSummary {
 
 /** Phase in which each not-yet-built provider arrives (spec §6). */
 export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };
+
+/** Twitch user card (click a name in chat). Times are RFC 3339. */
+export interface UserSlot {
+  start: string;
+  secs: number;
+  end: string | null;
+  title: string;
+  category: string | null;
+}
+export interface UserCard {
+  id: string;
+  login: string;
+  displayName: string;
+  avatar: string;
+  description: string;
+  broadcasterType: string;
+  createdAt: string;
+  followers: number | null;
+  past: UserSlot[];
+  schedule: UserSlot[] | null;
+  vacation: [string, string] | null;
+}
+
+/** Auto-update state from the Rust updater (see src-tauri/src/updater.rs). */
+export interface UpdateStatus {
+  current: string;
+  /** Downloaded version waiting for "Restart to update", or null. */
+  ready: string | null;
+  notes: string | null;
+}

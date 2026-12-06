@@ -10,6 +10,8 @@ pub mod auth;
 pub mod chat;
 pub mod playback;
 pub mod points;
+pub mod usercard;
+pub mod webauth;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -42,6 +44,7 @@ pub struct Twitch {
     avatars: Mutex<HashMap<String, String>>,
     /// User-initiated channel-point redemptions (own device-code session).
     pub points: TwitchPoints,
+    pub web: webauth::TwitchWeb,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +95,7 @@ impl Twitch {
         }
         Self {
             points: TwitchPoints::new(http.clone()),
+            web: webauth::TwitchWeb::new(http.clone()),
             http,
             settings,
             auth: RwLock::new(auth),
@@ -101,7 +105,7 @@ impl Twitch {
 
     /// Full sign-in: browser OAuth -> validate -> fetch profile -> store in Credential Manager.
     pub async fn login(&self, open: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<Account> {
-        let client_id = self.settings.read().await.twitch_client_id.trim().to_string();
+        let client_id = crate::app_ids::twitch_client_id(&self.settings.read().await.twitch_client_id);
         let grant = auth::implicit_grant(&client_id, open).await?;
         let v = self.validate(&grant.access_token).await?.ok_or_else(|| anyhow!("Twitch rejected the new token"))?;
 
@@ -276,6 +280,6 @@ impl Provider for Twitch {
     }
 
     async fn resolve_playback(&self, channel: &str) -> anyhow::Result<String> {
-        playback::master_url(&self.http, channel).await
+        playback::master_url(&self.http, &self.web, &self.points, channel).await
     }
 }

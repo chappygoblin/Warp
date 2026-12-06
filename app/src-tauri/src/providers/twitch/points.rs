@@ -12,6 +12,7 @@
 //! redemption is not in the Helix developer API (Helix only lets a broadcaster
 //! manage their own channel's rewards).
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context};
@@ -21,7 +22,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{Mutex, RwLock};
 
+use tauri::{AppHandle, Emitter};
+
 use crate::secrets;
+
+/// Event sent to every window when the linked session really ends (Twitch
+/// rejected the refresh). Payload: the login that was linked.
+pub const EXPIRED_EVENT: &str = "points:expired";
+/// How often the background keep-alive checks the session.
+pub const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(4 * 3600);
 
 /// Twitch's Android-TV client id (public; device-code capable).
 const TV_CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
@@ -101,6 +110,9 @@ pub struct TwitchPoints {
     pending: Mutex<Option<(DeviceCode, Instant)>>,
     integrity: Mutex<Option<(String, Instant)>>,
     session_id: String,
+    /// Set when Twitch ended the session; cleared on relink or unlink.
+    expired: Mutex<Option<String>>,
+    app: OnceLock<AppHandle>,
 }
 
 fn rand_lower(n: usize) -> String {
@@ -113,11 +125,71 @@ impl TwitchPoints {
         if let Some(a) = &auth {
             tracing::info!(login = %a.login, "restored Twitch redemptions session");
         }
-        Self { http, auth: RwLock::new(auth), pending: Mutex::new(None), integrity: Mutex::new(None), session_id: rand_lower(16) }
+        Self {
+            http,
+            auth: RwLock::new(auth),
+            pending: Mutex::new(None),
+            integrity: Mutex::new(None),
+            session_id: rand_lower(16),
+            expired: Mutex::new(None),
+            app: OnceLock::new(),
+        }
     }
 
     pub async fn linked_login(&self) -> Option<String> {
         self.auth.read().await.as_ref().map(|a| a.login.clone())
+    }
+
+    /// Lets the session tell the UI when it ends (set once at startup).
+    pub fn set_app(&self, app: AppHandle) {
+        let _ = self.app.set(app);
+    }
+
+    /// The login whose session Twitch ended, if the user hasn't relinked yet.
+    pub async fn expired_login(&self) -> Option<String> {
+        self.expired.lock().await.clone()
+    }
+
+    /// Twitch rejected the session for good: forget it and tell the UI, which
+    /// offers a one-click reconnect.
+    async fn expire(&self) {
+        let login = self.auth.read().await.as_ref().map(|a| a.login.clone()).unwrap_or_default();
+        *self.pending.lock().await = None;
+        *self.auth.write().await = None;
+        secrets::delete(SECRET_KEY);
+        tracing::info!(%login, "Twitch session ended");
+        *self.expired.lock().await = Some(login.clone());
+        if let Some(app) = self.app.get() {
+            let _ = app.emit(EXPIRED_EVENT, login);
+        }
+    }
+
+    /// Background keep-alive: renew the session before it lapses, so the user
+    /// almost never has to link again. Network trouble is ignored (next round
+    /// tries again); only an outright rejection ends the session.
+    pub async fn keep_alive(&self) {
+        let Some(a) = self.auth.read().await.clone() else { return };
+        let resp = self
+            .http
+            .get("https://id.twitch.tv/oauth2/validate")
+            .header("Authorization", format!("OAuth {}", a.access_token))
+            .send()
+            .await;
+        let needs_refresh = match resp {
+            Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => true,
+            Ok(r) if r.status().is_success() => {
+                let v: Value = r.json().await.unwrap_or(Value::Null);
+                // 0 means "doesn't expire"; otherwise renew with hours to spare.
+                matches!(v["expires_in"].as_u64(), Some(s) if s > 0 && s < 12 * 3600)
+            }
+            _ => false,
+        };
+        if needs_refresh {
+            match self.refresh().await {
+                Ok(()) => tracing::info!("Twitch session renewed"),
+                Err(e) => tracing::info!("Twitch session renew: {e:#}"),
+            }
+        }
     }
 
     // ---------- device-code linking ----------
@@ -173,6 +245,7 @@ impl TwitchPoints {
                 self.save(&a);
                 *self.auth.write().await = Some(a);
                 *self.pending.lock().await = None;
+                *self.expired.lock().await = None;
                 tracing::info!(login = %v.login, "Twitch redemptions session linked");
                 return Ok(v.login);
             }
@@ -188,9 +261,11 @@ impl TwitchPoints {
         }
     }
 
+    /// User-initiated unlink (Settings). Not an expiry, so no reconnect prompt.
     pub async fn unlink(&self) {
         *self.pending.lock().await = None;
         *self.auth.write().await = None;
+        *self.expired.lock().await = None;
         secrets::delete(SECRET_KEY);
     }
 
@@ -217,8 +292,8 @@ impl TwitchPoints {
     async fn refresh(&self) -> anyhow::Result<()> {
         let Some(mut a) = self.auth.read().await.clone() else { bail!("not linked") };
         let Some(rt) = a.refresh_token.clone() else {
-            self.unlink().await;
-            bail!("Twitch redemptions session expired — link again in Settings");
+            self.expire().await;
+            bail!("Your Twitch session ended. Reconnect to keep rewards and ad-free viewing.");
         };
         let r = self
             .http
@@ -226,9 +301,15 @@ impl TwitchPoints {
             .form(&[("client_id", TV_CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", rt.as_str())])
             .send()
             .await?;
-        if !r.status().is_success() {
-            self.unlink().await;
-            bail!("Twitch redemptions session expired — link again in Settings");
+        let status = r.status();
+        if !status.is_success() {
+            // 400/401 = Twitch says the session is gone. Anything else (5xx,
+            // rate limit) is temporary: keep the session and try again later.
+            if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNAUTHORIZED {
+                self.expire().await;
+                bail!("Your Twitch session ended. Reconnect to keep rewards and ad-free viewing.");
+            }
+            bail!("Twitch couldn't renew the session right now ({status}); will retry");
         }
         let t: TokenResp = r.json().await?;
         a.access_token = t.access_token;
@@ -299,6 +380,22 @@ impl TwitchPoints {
         bail!("Twitch GQL: unauthorized")
     }
 
+    /// A playback token requested as the linked user, so Twitch applies their
+    /// subscriber / Turbo ad-free benefits. None when nothing is linked or the
+    /// request fails; the caller then falls back to an anonymous token.
+    pub async fn playback_token(&self, login: &str) -> Option<(String, String)> {
+        if self.auth.read().await.is_none() {
+            return None;
+        }
+        match self.gql(super::playback::token_request(login)).await {
+            Ok(v) => super::playback::token_from(&v),
+            Err(e) => {
+                tracing::warn!("signed-in playback token failed for {login}, using anonymous (ads): {e:#}");
+                None
+            }
+        }
+    }
+
     /// The channel's custom rewards + the user's balance there.
     pub async fn rewards(&self, login: &str) -> anyhow::Result<RewardList> {
         let body = json!({
@@ -334,16 +431,30 @@ impl TwitchPoints {
     }
 
     /// Redeem one reward. Strictly user-initiated (a click in the UI).
-    pub async fn redeem(&self, channel_id: &str, reward_id: &str, cost: u64, title: &str, input: Option<&str>) -> anyhow::Result<()> {
+    ///
+    /// Twitch checks `cost`, `title` and `prompt` against the reward as it is
+    /// right now and answers PROPERTIES_MISMATCH if any differ, so `prompt` is
+    /// the reward's own prompt text, unchanged. What the viewer typed goes in
+    /// `textInput`, and only for rewards that ask for it.
+    pub async fn redeem(
+        &self,
+        channel_id: &str,
+        reward_id: &str,
+        cost: u64,
+        title: &str,
+        reward_prompt: &str,
+        input: Option<&str>,
+    ) -> anyhow::Result<()> {
         let tx = format!("{}{}", rand_lower(8), crate::poller::now_ms());
         let mutation = "mutation Redeem($input: RedeemCommunityPointsCustomRewardInput!) { redeemCommunityPointsCustomReward(input: $input) { error { code } } }";
-        let body = json!({
-            "query": mutation,
-            "variables": { "input": {
-                "channelID": channel_id, "cost": cost, "prompt": input.unwrap_or(""),
-                "rewardID": reward_id, "title": title, "transactionID": tx
-            } }
+        let mut fields = json!({
+            "channelID": channel_id, "cost": cost, "prompt": reward_prompt,
+            "rewardID": reward_id, "title": title, "transactionID": tx
         });
+        if let Some(text) = input.map(str::trim).filter(|t| !t.is_empty()) {
+            fields["textInput"] = Value::String(text.to_string());
+        }
+        let body = json!({ "query": mutation, "variables": { "input": fields } });
         let v = self.gql(body).await?;
         if let Some(code) = v["data"]["redeemCommunityPointsCustomReward"]["error"]["code"].as_str() {
             bail!("redemption rejected: {code}");

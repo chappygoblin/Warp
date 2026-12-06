@@ -1,0 +1,89 @@
+# .github/workflows/release.yml
+#
+# Builds, signs and drafts a GitHub Release whenever a version tag (v*) is pushed.
+# Publish the draft by hand after testing it; installed copies of the app only
+# see *published* releases (GitHub's releases/latest skips drafts and pre-releases).
+#
+# Repo layout this assumes: the Tauri app lives in app/ (npm, package-lock.json),
+# Rust crate in app/src-tauri/. The root package.json is the retired Electron app
+# and is NOT built here.
+#
+# Required repo secrets (Settings -> Secrets and variables -> Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/warp.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  password chosen at `cargo tauri signer generate`
+#
+# Release steps:
+#   1. Bump "version" in app/src-tauri/tauri.conf.json, app/src-tauri/Cargo.toml
+#      and app/package.json (same value).
+#   2. git commit -am "release v0.3.0" && git tag v0.3.0 && git push && git push --tags
+#   3. Wait for this workflow, install the draft release's installer, smoke-test.
+#   4. Publish the draft on GitHub.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # create the release and upload assets
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22          # Vite 8 needs Node 20.19+ / 22.12+
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'app/src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check tag matches app version
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $conf  = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $tag   = "${{ github.ref_name }}".TrimStart('v')
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($conf.version -ne $tag -or $cargo -ne $tag) {
+            Write-Error "Tag v$tag does not match tauri.conf.json ($($conf.version)) / Cargo.toml ($cargo)"
+            exit 1
+          }
+
+      - name: Build, sign and draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          # Adds createUpdaterArtifacts only for CI, so local `npm run app:build`
+          # works without the private signing key.
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Warp ${{ github.ref_name }}'
+          releaseBody: 'Download the -setup.exe below to install. Installed copies update themselves.'
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true   # uploads latest.json for the in-app updater

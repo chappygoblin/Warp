@@ -1,4 +1,4 @@
-//! MultiStream v2 — Rust core.
+//! Warp (formerly MultiStream) — Rust core.
 //!
 //! Layout:
 //! - `providers/` — one module per streaming service behind the `Provider` trait.
@@ -8,6 +8,7 @@
 //! - `commands`   — the entire UI -> core API surface (keep it narrow).
 //! - `settings` / `secrets` — JSON settings file + Windows Credential Manager tokens.
 
+mod app_ids;
 mod chat;
 mod chatmsg;
 mod commands;
@@ -16,10 +17,12 @@ mod logging;
 mod poller;
 mod providers;
 mod secrets;
+mod seventv;
 mod settings;
 mod state;
 mod summary;
 mod tray;
+mod updater;
 mod windows;
 
 use tauri::{Manager, WindowEvent};
@@ -28,6 +31,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -45,6 +49,7 @@ pub fn run() {
             }
             let st = state::AppState::load(&handle)?;
             app.manage(st);
+            app.manage(updater::Updater::default());
             tray::build(&handle)?;
             // Start minimised to tray when launched at login.
             if std::env::args().any(|a| a == "--minimized") {
@@ -52,6 +57,19 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
+            // Keep the Twitch viewer session (rewards + ad-free playback) alive.
+            {
+                let st = handle.state::<state::AppState>();
+                st.twitch.points.set_app(handle.clone());
+                let h = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        h.state::<state::AppState>().twitch.points.keep_alive().await;
+                        tokio::time::sleep(providers::twitch::points::KEEP_ALIVE_EVERY).await;
+                    }
+                });
+            }
+            updater::spawn(handle.clone());
             poller::spawn(handle);
             Ok(())
         })
@@ -76,16 +94,25 @@ pub fn run() {
             commands::playback_url,
             commands::open_channel,
             commands::channel_focused,
+            commands::channel_switch,
+            commands::channel_windows,
             commands::chat_open,
             commands::chat_close,
             commands::chat_send,
             commands::points_link_start,
             commands::points_link_wait,
             commands::points_unlink,
+            commands::points_expired,
             commands::rewards_list,
             commands::redeem_reward,
             commands::open_redeem,
             commands::points_status,
+            commands::twitch_web_status,
+            commands::twitch_web_set,
+            commands::twitch_web_login,
+            commands::twitch_web_clear,
+            commands::user_card,
+            commands::open_user,
             commands::open_url,
             commands::youtube_login,
             commands::youtube_logout,
@@ -94,7 +121,10 @@ pub fn run() {
             commands::get_favorites,
             commands::set_autostart,
             commands::autostart_enabled,
+            commands::update_status,
+            commands::update_check,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running MultiStream");
+        .expect("error while running Warp");
 }

@@ -10,6 +10,7 @@
   const key = $derived(tileKey(stream));
   const muted = $derived(store.effectiveMuted(key));
   const selected = $derived(store.selected?.provider === stream.provider && store.selected?.login === stream.login);
+  const alerting = $derived(store.isFavorite(key));
 
   let root: HTMLElement;
   let visible = $state(false);
@@ -29,49 +30,67 @@
   });
 </script>
 
-<article class="tile" class:muted class:selected bind:this={root} data-provider={stream.provider}>
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="video" ondblclick={openWindow} onclick={selectForDrawer} title="Click: chat here · Double-click: open window">
+<article class="tile" class:muted class:audible={!muted} class:selected bind:this={root}>
+  <div class="video">
     <Player provider={stream.provider} channel={stream.login} quality="low" {muted} active={visible} poster={stream.thumbnail} bind:status />
 
-    {#if muted}
-      <div class="mute-overlay" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="40" height="40"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z" /></svg>
-      </div>
-    {/if}
+    <!-- Keyboard + mouse target for the whole picture. Enter/Space selects for the
+         chat drawer; the expand button below opens the channel window. -->
+    <button
+      class="hit"
+      aria-label={`Show ${stream.displayName} chat`}
+      aria-pressed={selected}
+      title="Click: chat here · Double-click: open window"
+      onclick={selectForDrawer}
+      ondblclick={openWindow}
+    ></button>
 
-    <span class="live-pill">LIVE · {uptime(stream.startedAt, store.now)}</span>
-    <span class="viewers">{compact(stream.viewers)}</span>
-    <button
-      class="fav"
-      class:on={store.isFavorite(key)}
-      title={store.isFavorite(key) ? 'Notifying when live' : 'Notify me when this channel goes live'}
-      aria-label="Toggle go-live alert"
-      onclick={(e) => { e.stopPropagation(); store.toggleFavorite(key); }}
-    >{store.isFavorite(key) ? '★' : '☆'}</button>
-    <button class="expand" title="Open in its own window" aria-label="Open window" onclick={(e) => { e.stopPropagation(); openWindow(); }}>
-      <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M4 4h7V2H2v9h2V4zm16 16h-7v2h9v-9h-2v7zM4 20v-7H2v9h9v-2H4zM20 4v7h2V2h-9v2h7z" /></svg>
-    </button>
-    <button
-      class="speaker"
-      class:on={!muted}
-      title={store.channelWindows.length ? 'Muted while a channel window is open' : muted ? 'Unmute' : 'Mute'}
-      aria-label={muted ? 'Unmute' : 'Mute'}
-      onclick={(e) => { e.stopPropagation(); store.toggleMute(key); }}
-    >
-      {#if muted}
-        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z" /></svg>
-      {:else}
-        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
-      {/if}
-    </button>
+    <span class="chip tl" title="Live for">{uptime(stream.startedAt, store.now)}</span>
+    <span class="chip tr" title="Viewers">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+      {compact(stream.viewers)}
+    </span>
+
+    <div class="controls">
+      <button
+        class="round"
+        class:on={alerting}
+        title={alerting ? 'Alerting when this channel goes live' : 'Alert me when this channel goes live'}
+        aria-label="Go-live alert"
+        aria-pressed={alerting}
+        onclick={(e) => { e.stopPropagation(); store.toggleFavorite(key); }}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill={alerting ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></svg>
+      </button>
+      <button class="round" title="Open in its own window" aria-label={`Open ${stream.displayName} in its own window`} onclick={(e) => { e.stopPropagation(); openWindow(); }}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" /></svg>
+      </button>
+      <button
+        class="round speaker"
+        class:on={!muted}
+        title={store.channelWindows.length ? 'Muted while a channel window is open' : muted ? 'Unmute' : 'Mute'}
+        aria-label={muted ? `Unmute ${stream.displayName}` : `Mute ${stream.displayName}`}
+        aria-pressed={!muted}
+        onclick={(e) => { e.stopPropagation(); store.toggleMute(key); }}
+      >
+        {#if muted}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z" /><path d="m23 9-6 6" /><path d="m17 9 6 6" /></svg>
+        {:else}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M19 5a10 10 0 0 1 0 14" /></svg>
+        {/if}
+      </button>
+    </div>
   </div>
 
+  <!-- Mouse convenience; keyboard users get the same action from the picture button. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="info" onclick={selectForDrawer}>
-    {#if stream.avatar}<img class="avatar" src={stream.avatar} alt="" />{:else}<span class="avatar ph"></span>{/if}
+    {#if stream.avatar}<img class="avatar" src={stream.avatar} alt="" />{:else}<span class="avatar ph">{stream.displayName.slice(0, 1).toUpperCase()}</span>{/if}
     <div class="text">
-      <div class="name">{stream.displayName}</div>
+      <div class="name">
+        <span class="nm">{stream.displayName}</span>
+        {#if selected}<span class="inchat">In chat</span>{/if}
+      </div>
       <div class="title" title={stream.title}>{stream.title}</div>
       <div class="cat">{stream.category}</div>
     </div>
@@ -80,142 +99,180 @@
 
 <style>
   .tile {
-    background: var(--panel);
-    border: 1px solid var(--line);
+    padding: 8px;
     border-radius: var(--radius);
-    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--tile-line);
     display: flex;
     flex-direction: column;
-    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
   }
   .tile:hover {
     transform: translateY(-2px);
-    box-shadow: var(--shadow);
   }
-  .tile:not(.muted) {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+  /* The signature: the tile you can hear glows in the sound colour. */
+  .tile.audible {
+    border-color: var(--signal);
+    box-shadow: 0 0 0 1px var(--signal), 0 18px 50px -18px var(--signal);
   }
+  /* Selection is neutral ink; colour stays reserved for sound. */
   .tile.selected {
-    border-color: var(--accent);
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
   }
   .video {
     position: relative;
     aspect-ratio: 16 / 9;
-    cursor: pointer;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #000;
   }
-  .tile.muted :global(video),
-  .tile.muted :global(.poster) {
-    filter: grayscale(1) brightness(0.55);
+  .tile.muted .video :global(video),
+  .tile.muted .video :global(.poster) {
+    filter: grayscale(0.85) brightness(0.62);
+    transition: filter 0.2s;
   }
-  .mute-overlay {
+  .hit {
+    all: unset;
     position: absolute;
     inset: 0;
-    display: grid;
-    place-items: center;
-    color: rgba(255, 255, 255, 0.5);
-    pointer-events: none;
     z-index: 2;
+    cursor: pointer;
   }
-  .live-pill,
-  .viewers {
+  .hit:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+    border-radius: 14px;
+  }
+  .chip {
     position: absolute;
-    top: 8px;
+    top: 10px;
     z-index: 3;
-    font: 600 11px/1 var(--mono);
-    padding: 4px 7px;
-    border-radius: 6px;
-    background: rgba(8, 10, 14, 0.78);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(10, 10, 14, 0.62);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    pointer-events: none;
   }
-  .live-pill {
-    left: 8px;
-    color: #ff5a6a;
+  .tl {
+    left: 10px;
   }
-  .viewers {
-    right: 8px;
+  .tr {
+    right: 10px;
   }
-  .expand,
-  .speaker {
+  .controls {
     position: absolute;
-    bottom: 8px;
+    right: 10px;
+    bottom: 10px;
     z-index: 4;
-    width: 34px;
-    height: 34px;
+    display: flex;
+    gap: 6px;
+  }
+  .round {
+    width: 36px;
+    height: 36px;
     display: grid;
     place-items: center;
+    padding: 0;
     border-radius: 50%;
-    border: 1px solid var(--line);
-    background: rgba(8, 10, 14, 0.82);
-    color: var(--dim);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(10, 10, 14, 0.55);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.15s, background 0.15s;
   }
-  .speaker {
-    right: 8px;
+  /* Secondary controls appear on hover/focus; the speaker always shows. */
+  .tile:hover .round,
+  .tile:focus-within .round,
+  .round.speaker,
+  .round.on {
+    opacity: 1;
   }
-  .expand {
-    right: 50px;
+  .round:hover {
+    background: rgba(10, 10, 14, 0.8);
   }
-  .fav {
-    position: absolute;
-    bottom: 8px;
-    right: 92px;
-    z-index: 4;
-    width: 34px;
-    height: 34px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 1px solid var(--line);
-    background: rgba(8, 10, 14, 0.82);
-    color: var(--dim);
-    font-size: 16px;
-    line-height: 1;
+  .round.speaker {
+    width: 40px;
+    height: 40px;
   }
-  .fav.on {
-    color: var(--warn);
+  .round.speaker.on {
+    background: var(--signal);
+    border-color: transparent;
+    color: var(--on-signal);
   }
-  .expand:hover,
-  .speaker:hover,
-  .fav:hover {
-    color: var(--text);
-  }
-  .speaker.on {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #0b0d12;
+  .round.on:not(.speaker) {
+    color: #ffd27a;
   }
   .info {
     display: flex;
-    gap: 10px;
-    padding: 10px 12px 12px;
+    gap: 11px;
+    align-items: center;
+    padding: 12px 6px 4px;
     min-width: 0;
     cursor: pointer;
   }
   .avatar {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     flex: none;
     object-fit: cover;
   }
   .avatar.ph {
-    background: var(--line);
+    display: grid;
+    place-items: center;
+    background: var(--panel-2);
+    color: var(--tile-text);
+    font-weight: 800;
   }
   .text {
     min-width: 0;
+    flex: 1;
   }
   .name {
-    font-weight: 650;
-    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--tile-text);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .nm {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inchat {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--tile-line);
+    color: var(--tile-dim);
+    font-size: 11px;
+    font-weight: 700;
   }
   .title,
   .cat {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 12.5px;
-    color: var(--dim);
+  }
+  .title {
+    font-size: 13px;
+    color: var(--tile-dim);
   }
   .cat {
-    color: var(--faint);
+    font-size: 12px;
+    color: var(--tile-faint);
   }
 </style>

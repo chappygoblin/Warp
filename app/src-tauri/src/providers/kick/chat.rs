@@ -123,6 +123,10 @@ fn parse_event(txt: &str) -> Option<ChatMessage> {
         fragments: parse_fragments(&content),
         system: false,
         ts: crate::poller::now_ms(),
+        reply_parent_msg_id: None,
+        reply_parent_user_login: None,
+        reply_parent_display_name: None,
+        reply_parent_msg_body: None,
     })
 }
 

@@ -118,9 +118,20 @@ pub async fn handle(http: &reqwest::Client, req: Request<Vec<u8>>) -> Response<V
 /// Rewrites every URI in a playlist to go back through this proxy. If `low` and
 /// this is a master playlist, keeps only the lowest-bandwidth variant that has
 /// video (a RESOLUTION attribute).
+///
+/// Twitch low latency: with `fast_bread=true` Twitch lists the next segments
+/// early as `#EXT-X-TWITCH-PREFETCH:<url>`, before they are finished. hls.js
+/// ignores that tag, which leaves the app several seconds behind the Twitch
+/// site, so each one is listed as an ordinary segment instead (the same
+/// approach Streamlink uses). Its duration is taken from the last #EXTINF.
 pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
     let lines: Vec<&str> = body.lines().collect();
     let mut keep = vec![true; lines.len()];
+    // Twitch marks server-stitched ads with a DATERANGE of this class; logging
+    // it tells us whether a playlist is carrying an ad (vs. a slate/outage).
+    if body.contains("stitched-ad") {
+        tracing::debug!(playlist = %base_url.path(), "twitch stitched ad in playlist");
+    }
 
     if low && body.contains("#EXT-X-STREAM-INF") {
         // (index of STREAM-INF line, bandwidth)
@@ -146,6 +157,7 @@ pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
     }
 
     let mut out = String::with_capacity(body.len() + 512);
+    let mut last_duration = 2.0_f64;
     for (i, line) in lines.iter().enumerate() {
         if !keep[i] {
             continue;
@@ -153,6 +165,21 @@ pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
         let t = line.trim();
         if t.is_empty() {
             out.push('\n');
+            continue;
+        }
+        if let Some(d) = t.strip_prefix("#EXTINF:") {
+            if let Some(secs) = d.split(',').next().and_then(|s| s.trim().parse::<f64>().ok()) {
+                if secs > 0.0 {
+                    last_duration = secs;
+                }
+            }
+        }
+        if let Some(uri) = t.strip_prefix("#EXT-X-TWITCH-PREFETCH:") {
+            if let Ok(abs) = base_url.join(uri.trim()) {
+                out.push_str(&format!("#EXTINF:{last_duration:.3},\n"));
+                out.push_str(&proxied(abs.as_str(), false));
+                out.push('\n');
+            }
             continue;
         }
         if t.starts_with('#') {
@@ -207,6 +234,21 @@ fn rewrite_uri_attrs(line: &str, base_url: &Url) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn twitch_prefetch_becomes_segments() {
+        let base = Url::parse("https://video-edge.abc.ttvnw.net/v1/playlist/x.m3u8").unwrap();
+        let media = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:100\n#EXTINF:2.002,live\nhttps://video-edge.abc.ttvnw.net/v1/segment/a.ts\n#EXT-X-TWITCH-PREFETCH:https://video-edge.abc.ttvnw.net/v1/segment/b.ts\n#EXT-X-TWITCH-PREFETCH:https://video-edge.abc.ttvnw.net/v1/segment/c.ts\n";
+        let out = rewrite_playlist(media, &base, false);
+        assert!(!out.contains("PREFETCH"));
+        assert_eq!(out.matches("#EXTINF:").count(), 3);
+        assert!(out.contains("#EXTINF:2.002,\n"));
+        assert_eq!(out.matches(&format!("{}p?u=", base_url_prefix())).count(), 3);
+    }
+
+    fn base_url_prefix() -> &'static str {
+        base()
+    }
 
     const MASTER: &str = "#EXTM3U\n\
 #EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID=\"chunked\",NAME=\"1080p60 (source)\"\n\

@@ -16,3 +16,8 @@ app/dist/
 app/src-tauri/target/
 app/src-tauri/gen/
 apple-design-skill/
+# updater signing keys (never commit)
+*.key
+
+# agent scratch
+.claude-scratch/

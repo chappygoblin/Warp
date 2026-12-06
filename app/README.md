@@ -1,69 +1,142 @@
-# MultiStream v2 (Rust + Tauri)
+# Warp (Rust + Tauri)
+
+_Formerly MultiStream._
 
 A single pane of glass for your live streams: one dashboard with a section per
-service (Twitch, YouTube, Kick, …). Video is played natively by the app (no
-embeds, no iframes). Spec: `../docs/BUILD_SPEC_V2.md`.
+service (Twitch, YouTube, Kick, …). Video is played natively by the app (hls.js in
+its own `<video>`, feeding off a locked-down `hls://` proxy) — no embeds, no
+iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: Phase 1
+## Status: v0.2.0 — all eight build phases shipped
 
-| Works now | Coming |
+| Works now | Notes |
 |---|---|
-| Twitch sign-in (browser OAuth, token in Windows Credential Manager) | Phase 2: background watcher for every live channel, invisible bonus auto-claim |
-| Live followed channels, auto-refreshed (default every 90 s) | Phase 3: click a tile → channel window (video + native chat), right chat drawer |
-| Twitch section with native low-bitrate video tiles | Phase 4: redemptions panel (dockable / popout) |
-| Mute all, unmute any tile on demand, greyed muted tiles | Phase 5: YouTube · Phase 6: Kick |
-| Collapsible sections, filter box, prefs persisted | Phase 7: stream summary · Phase 8: installer, tray |
+| Twitch sign-in (browser OAuth) | Ships with Warp's own Client ID: one button in Settings |
+| Live followed channels, auto-refreshed | Default every 90 s; F5 for now; backoff per provider |
+| Twitch section with native low-bitrate video tiles | Tiles only decode while on screen |
+| Mute all, unmute any tile on demand, greyed muted tiles | The audible tile glows in the sound colour |
+| Channel windows (video + chat) with quick switch | Most recently focused window owns the audio; dashboard mutes |
+| Native chat: drawer + per-window | Twitch IRC, YouTube liveChat, Kick (read-only); replies, @mentions, emotes |
+| Optional 7TV emotes | Off by default; loads 7TV sets for the channel when enabled |
+| Twitch channel-point redemptions | Separately linked viewer session, user-initiated only, 3 s undo |
+| Ad-free on your subs | One-time twitch.tv sign-in window; Twitch only exempts a real web session |
+| Twitch user card | Click a name in chat: profile, followers, past streams, schedule grid |
+| Stream summary panel | Uptime, viewers, chat/min, top emotes, title/category history, streamer calendar |
+| Go-live alerts for favourites | Desktop notification only on the live edge |
+| System tray + start with Windows | Closing the window hides to tray; quit from the tray icon |
+| Themes, low-latency toggle, background update download | Midnight / Nebula / Slate, plus automatic Pebble in Windows light mode |
 
-New live channels appear in their section automatically, muted. Tiles only
-decode video while they're on screen. A collapsed section plays nothing.
+New live channels appear in their section automatically, muted. A collapsed
+section plays nothing.
+
+**YouTube and Kick** are implemented in the core but their controls in Settings
+are still behind a disabled "Coming soon" fieldset, pending a re-check of Google
+OAuth setup and Kick's Cloudflare behaviour. Kick uses a manual channel list (it
+has no followed-list API here) and read-only chat.
 
 ## One-time setup (Windows)
 
 1. **Rust**: install from <https://rustup.rs> (default MSVC toolchain). If it
    asks for the *Visual Studio C++ Build Tools*, install them with the
    "Desktop development with C++" workload.
-2. **Node.js**: you already have v24.
+2. **Node.js**: 20.19+ or 22.12+ (Vite 8's requirement; v24 works).
 3. **WebView2**: already part of Windows 11.
 
 ## Run
 
 ```powershell
-cd C:\Users\chapp\multistream\app
+cd C:\Users\chapp\warp\app
 npm install
 npm run app:dev        # first run compiles the Rust core: a few minutes
 ```
 
-Then click **Settings** (gear), paste your existing **Twitch Client ID** (the same
-app as v1 works: its redirect URL `http://localhost:47822/twitch/callback` is
-unchanged), click **Connect Twitch**, and approve in your browser.
+Then open **Settings** (gear, or Ctrl+,) and click **Connect Twitch** — that one
+click does the OAuth sign-in, the rewards device-code link, and the twitch.tv
+sign-in window used for ad-free viewing on your subs. Anything that fails stays
+retryable on its own row.
 
 Close the old Electron app first: both use port 47822 for sign-in.
 
 ## Build an installer
 
 ```powershell
-npm run app:build      # -> src-tauri\target\release\bundle\nsis\MultiStream_0.2.0_x64-setup.exe
+npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.2.0_x64-setup.exe
 ```
+
+`npm run app:build` deliberately does **not** create updater artifacts, so it
+works without the signing key. CI passes `--config src-tauri/tauri.release.conf.json`
+to add them; see *Auto-update* below.
 
 ## Where things live
 
-- Settings: `%APPDATA%\com.chappy.multistream\settings.json`
-- Tokens: Windows Credential Manager → *MultiStream / twitch*
-- Logs: `%LOCALAPPDATA%\com.chappy.multistream\logs\multistream.<date>.log`
+- Settings: `%APPDATA%\com.chappy.warp\settings.json` (copied once from
+  `com.chappy.multistream` on first run)
+- Tokens: Windows Credential Manager, all under *Warp*:
+  `twitch` (sign-in), `twitch-points` (rewards/playback session),
+  `twitch-web` (ad-free web session), `youtube` (Google tokens). Entries saved by
+  MultiStream are moved across on first read.
+- Logs: `%LOCALAPPDATA%\com.chappy.warp\logs\warp.<date>.log` (7 days kept)
+- UI prefs (collapse state, unmuted tiles) live in `settings.json` → `ui`;
+  theme, low-latency and chat-bubble choices live in the webview's localStorage.
 
 ## Layout
 
 ```
 app/
   src/                     Svelte 5 UI (the app's own UI only)
-    components/            TopBar, Section (one per service), Tile, Settings
-    lib/                   api.ts (all core calls), store.svelte.ts, types.ts
+    components/            TopBar, Section, Tile, Player, Chat, SidePanel, ChannelView,
+                           Redemptions, Summary, UserCard, Settings, Drawer, banners
+    lib/                   api.ts (every core call), store.svelte.ts, types.ts,
+                           chatSessions.svelte.ts, theme.svelte.ts, prefs.svelte.ts, glide.ts
   src-tauri/src/
-    providers/             Provider trait + twitch/ (auth, playback), youtube, kick
+    providers/             Provider trait + twitch/ (auth, playback, chat, points, webauth,
+                           usercard), youtube/ (auth, chat), kick/ (chat)
     hls.rs                 hls:// proxy: playlist rewrite, low-quality variant, host allowlist
     poller.rs              live-detection loop -> "live:update" events
+    chat.rs                shared, ref-counted chat connections per channel
+    windows.rs             channel / redemptions / user-card windows + audio ownership
     commands.rs            entire UI -> core API surface
-    settings.rs, secrets.rs, state.rs, logging.rs
+    settings.rs, secrets.rs, state.rs, logging.rs, summary.rs, seventv.rs,
+    updater.rs, tray.rs, app_ids.rs
+.github/workflows/release.yml    tag -> signed GitHub release + latest.json
 ```
 
 Checks: `npm run check` (UI types), `cargo test` / `cargo clippy` in `src-tauri`.
+
+## Keyboard shortcuts
+
+F5 refresh live status · Ctrl+F filter · Ctrl+B chat drawer · Ctrl+Shift+M mute
+all · Ctrl+, settings · Esc closes dialogs.
+
+## Auto-update (wired, not yet enabled)
+
+`updater.rs` checks GitHub shortly after launch and every 6 hours, downloads and
+signature-verifies a newer release in the background, and only installs when the
+user clicks **Restart to update**. It is driven entirely from Rust, so no webview
+capability is involved.
+
+It cannot work yet: `tauri.conf.json` still has the placeholders
+`"pubkey": "REPLACE_WITH_CONTENTS_OF_warp.key.pub"` and
+`"endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"]`.
+To turn it on:
+
+1. Generate a signing key once: `npm run tauri -- signer generate -w $HOME/.tauri/warp.key`
+   and put the **contents of `warp.key.pub`** into `plugins.updater.pubkey`
+   (keep `warp.key` private — `*.key` is gitignored).
+2. Point `endpoints` at the real public repo, e.g.
+   `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`.
+3. Add repo secrets `TAURI_SIGNING_PRIVATE_KEY` (contents of `warp.key`) and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+   `package.json`, tag `v<version>`, push the tag, then **publish** the draft
+   release (installed copies only see published releases).
+
+## Twitch app
+
+Warp ships with its own Twitch Client ID (`src-tauri/src/app_ids.rs`), so people
+just click **Connect Twitch**. The Twitch app at dev.twitch.tv must keep
+`http://localhost:47822/twitch/callback` as its OAuth Redirect URL. Client IDs are
+public; there is no client secret in the app.
+
+`settings.json` can still carry `twitch_client_id` to point a build at a
+different Twitch app; when it is empty, the built-in one is used.

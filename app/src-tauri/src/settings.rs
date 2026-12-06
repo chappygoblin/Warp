@@ -20,6 +20,8 @@ pub struct Settings {
     pub kick_channels: Vec<String>,
     /// Channel keys ("provider:login") to notify on when they go live.
     pub favorites: Vec<String>,
+    /// Show 7TV emotes in Twitch chat (third-party service; off by default).
+    pub seventv_emotes: bool,
     /// Opaque UI preferences blob owned by the frontend
     /// (section order/collapse, unmuted tiles, ...).
     pub ui: serde_json::Value,
@@ -35,6 +37,7 @@ impl Default for Settings {
             youtube_exclude: Vec::new(),
             kick_channels: Vec::new(),
             favorites: Vec::new(),
+            seventv_emotes: false,
             ui: serde_json::Value::Null,
         }
     }

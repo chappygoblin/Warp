@@ -19,9 +19,9 @@ const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 /// (matches the user's existing v1 Google app).
 pub const SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
 
-const DONE_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>MultiStream — YouTube</title>
+const DONE_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Warp — YouTube</title>
 <style>body{font:15px system-ui;background:#0b0d12;color:#e8eaf0;display:flex;height:100vh;margin:0;align-items:center;justify-content:center}</style>
-<p>Signed in to YouTube. You can close this tab and return to MultiStream.</p>"#;
+<p>Signed in to YouTube. You can close this tab and return to Warp.</p>"#;
 
 pub struct Grant {
     pub access_token: String,

@@ -56,16 +56,20 @@ pub struct AppState {
     pub poke: Notify,
     /// Native chat connections, shared by the drawer and channel windows.
     pub chat: ChatHub,
-    /// Open channel-window keys; last = most recently focused (audio).
-    pub channel_windows: Mutex<Vec<String>>,
+    /// Open channel windows as (window label, channel key it shows now);
+    /// last = most recently focused (audio). The key changes on quick switch.
+    pub channel_windows: Mutex<Vec<(String, String)>>,
     /// Per-channel live history for the summary panel.
     pub summary: Mutex<HashMap<String, History>>,
+    /// Optional 7TV emote sets for Twitch chat (only used when enabled).
+    pub seventv: Arc<crate::seventv::SevenTv>,
 }
 
 impl AppState {
     pub fn load(app: &AppHandle) -> anyhow::Result<Self> {
         let config_dir = app.path().app_config_dir().context("no config dir")?;
         let settings_path = Settings::path(&config_dir);
+        migrate_from_multistream(&config_dir, &settings_path);
         let settings = Arc::new(RwLock::new(Settings::load(&settings_path)));
 
         let http = reqwest::Client::builder()
@@ -83,6 +87,7 @@ impl AppState {
         let providers: Vec<Arc<dyn Provider>> =
             vec![twitch.clone(), youtube.clone(), kick.clone()];
 
+        let seventv_http = http.clone();
         Ok(Self {
             http,
             settings,
@@ -96,6 +101,7 @@ impl AppState {
             chat: ChatHub::default(),
             channel_windows: Mutex::new(Vec::new()),
             summary: Mutex::new(HashMap::new()),
+            seventv: Arc::new(crate::seventv::SevenTv::new(seventv_http)),
         })
     }
 
@@ -125,5 +131,24 @@ impl AppState {
 
     pub async fn save_settings(&self) -> anyhow::Result<()> {
         self.settings.read().await.save(&self.settings_path)
+    }
+}
+
+/// One-time move from the pre-rename app (identifier com.chappy.multistream):
+/// if Warp has no settings yet but MultiStream's folder sits next to Warp's,
+/// copy its settings.json across. The old folder is left as it was.
+fn migrate_from_multistream(config_dir: &std::path::Path, settings_path: &std::path::Path) {
+    if settings_path.exists() {
+        return;
+    }
+    let Some(parent) = config_dir.parent() else { return };
+    let old = parent.join("com.chappy.multistream").join("settings.json");
+    if !old.exists() {
+        return;
+    }
+    let copied = std::fs::create_dir_all(config_dir).and_then(|_| std::fs::copy(&old, settings_path));
+    match copied {
+        Ok(_) => tracing::info!("copied settings from {}", old.display()),
+        Err(e) => tracing::warn!("could not copy settings from {}: {e}", old.display()),
     }
 }

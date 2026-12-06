@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Dashboard + channel windows",
+  "description": "Dashboard, channel, redemptions and user-card windows",
   "windows": [
     "main",
     "chan-*",
-    "redeem-*"
+    "redeem-*",
+    "user-*"
   ],
   "permissions": [
     "core:default",

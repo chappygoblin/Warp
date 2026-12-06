@@ -4,7 +4,7 @@
 //! connections are reference-counted and shared.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
@@ -85,13 +85,18 @@ impl ChatHub {
         }
     }
 
-    pub async fn send(&self, key: &str, text: &str) -> anyhow::Result<()> {
+    pub async fn send(&self, key: &str, text: &str, reply_to: Option<&str>) -> anyhow::Result<()> {
         let conns = self.conns.lock().await;
         let c = conns.get(key).ok_or_else(|| anyhow!("not connected to {key}"))?;
         let clean = text.replace(['\r', '\n'], " ");
-        // Twitch wants a raw IRC line; YouTube's loop takes the plain text.
+        // Twitch wants a raw IRC line (optionally tagged as a reply via the
+        // IRCv3 client tag, which must sit before the `@`-less command);
+        // YouTube's loop takes the plain text.
         let payload = match split_key(key) {
-            Some((ProviderId::Twitch, ch)) => format!("PRIVMSG #{} :{}\r\n", ch.to_lowercase(), clean),
+            Some((ProviderId::Twitch, ch)) => match reply_to {
+                Some(parent_id) => format!("@reply-parent-msg-id={parent_id} PRIVMSG #{} :{}\r\n", ch.to_lowercase(), clean),
+                None => format!("PRIVMSG #{} :{}\r\n", ch.to_lowercase(), clean),
+            },
             _ => clean,
         };
         c.outgoing.send(payload).map_err(|_| anyhow!("chat connection closed"))
@@ -111,7 +116,7 @@ async fn run_connection(
     };
     let mut backoff = 1u64;
     loop {
-        match connect_once(&channel, &identity, &mut rx, &emit).await {
+        match connect_once(&app, &event, &channel, &identity, &mut rx, &emit).await {
             Ok(()) => return, // outgoing channel closed -> hub dropped it
             Err(e) => {
                 tracing::debug!(%channel, "chat disconnected: {e:#}");
@@ -124,6 +129,8 @@ async fn run_connection(
 }
 
 async fn connect_once(
+    app: &AppHandle,
+    event: &str,
     channel: &str,
     identity: &Option<(String, String)>,
     rx: &mut mpsc::UnboundedReceiver<String>,
@@ -131,7 +138,7 @@ async fn connect_once(
 ) -> anyhow::Result<()> {
     let (mut ws, _) = tokio_tungstenite::connect_async(WS_URL).await?;
 
-    ws.send(WsMessage::text("CAP REQ :twitch.tv/tags twitch.tv/commands")).await?;
+    ws.send(WsMessage::text("CAP REQ :twitch.tv/tags twitch.tv/commands twitch.tv/membership")).await?;
     match identity {
         Some((login, token)) => {
             ws.send(WsMessage::text(format!("PASS oauth:{token}"))).await?;
@@ -143,6 +150,13 @@ async fn connect_once(
         }
     }
     ws.send(WsMessage::text(format!("JOIN #{channel}"))).await?;
+
+    // Optional 7TV emotes (Settings → Twitch). Checked per message so the
+    // toggle takes effect immediately, without reconnecting.
+    let st = app.state::<AppState>();
+    let seventv = st.seventv.clone();
+    let mut room_id: Option<String> = None;
+    let mut last_ensure: Option<Instant> = None;
 
     loop {
         tokio::select! {
@@ -156,13 +170,40 @@ async fn connect_once(
                 let msg = msg.ok_or_else(|| anyhow!("socket closed"))??;
                 match msg {
                     WsMessage::Text(txt) => {
+                        // Chatters for @mention autocomplete, sent once per frame
+                        // as `chatters:<key>` (JOINs arrive batched).
+                        let mut members: Vec<String> = Vec::new();
                         for raw in txt.lines() {
                             match parse_line(raw) {
                                 Line::Ping(tok) => ws.send(WsMessage::text(format!("PONG :{tok}"))).await?,
-                                Line::Message(m) => emit(*m),
+                                Line::Message(mut m) => {
+                                    if st.settings.read().await.seventv_emotes {
+                                        if last_ensure.map_or(true, |t| t.elapsed() > Duration::from_secs(60)) {
+                                            seventv.ensure(room_id.as_deref());
+                                            last_ensure = Some(Instant::now());
+                                        }
+                                        if let Some(map) = seventv.emotes_for(room_id.as_deref()).await {
+                                            m.fragments = crate::seventv::apply(std::mem::take(&mut m.fragments), &map);
+                                        }
+                                    }
+                                    emit(*m)
+                                }
+                                Line::RoomState(id) => {
+                                    if room_id.as_deref() != Some(id.as_str()) {
+                                        room_id = Some(id);
+                                        if st.settings.read().await.seventv_emotes {
+                                            seventv.ensure(room_id.as_deref());
+                                            last_ensure = Some(Instant::now());
+                                        }
+                                    }
+                                }
                                 Line::Notice(n) => emit(ChatMessage::system(n)),
+                                Line::Members(v) => members.extend(v.into_iter().filter(|u| !u.starts_with("justinfan"))),
                                 Line::Ignore => {}
                             }
+                        }
+                        if !members.is_empty() {
+                            let _ = app.emit(&event.replacen("chat:", "chatters:", 1), members);
                         }
                     }
                     WsMessage::Ping(p) => ws.send(WsMessage::Pong(p)).await?,

@@ -21,12 +21,12 @@ pub const REDIRECT_URI: &str = "http://localhost:47822/twitch/callback";
 /// Requested up front so later phases (native chat) don't force a re-login.
 pub const SCOPES: &[&str] = &["user:read:follows", "chat:read", "chat:edit", "user:read:chat", "user:write:chat"];
 
-const CALLBACK_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>MultiStream — Twitch sign-in</title>
+const CALLBACK_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Warp — Twitch sign-in</title>
 <style>body{font:15px system-ui;background:#0b0d12;color:#e8eaf0;display:flex;height:100vh;margin:0;align-items:center;justify-content:center}</style>
 </head><body><p id="m">Finishing sign-in…</p><script>
 (function(){
   var h = location.hash ? location.hash.substring(1) : location.search.substring(1);
-  fetch('/twitch/deliver?' + h).then(function(){ document.getElementById('m').textContent='Signed in. You can close this tab and return to MultiStream.'; })
+  fetch('/twitch/deliver?' + h).then(function(){ document.getElementById('m').textContent='Signed in. You can close this tab and return to Warp.'; })
   .catch(function(){ document.getElementById('m').textContent='Sign-in failed. Close this tab and try again.'; });
 })();
 </script></body></html>"#;
@@ -55,7 +55,7 @@ pub async fn implicit_grant(client_id: &str, open: impl FnOnce(&str) -> anyhow::
     }
     let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT))
         .await
-        .with_context(|| format!("port {REDIRECT_PORT} is busy — close the old MultiStream (Electron) app and retry"))?;
+        .with_context(|| format!("port {REDIRECT_PORT} is busy — close any other copy of Warp (or the old MultiStream) and retry"))?;
 
     let state: String = rand::thread_rng().sample_iter(&Alphanumeric).take(24).map(char::from).collect();
     open(&authorize_url(client_id.trim(), &state))?;

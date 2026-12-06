@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { api } from '../lib/api';
-  import { compact } from '../lib/store.svelte';
+  import { compact, store } from '../lib/store.svelte';
   import type { ChannelRef, DeviceCode, Reward, RewardList } from '../lib/types';
 
   let { channel }: { channel: ChannelRef } = $props();
@@ -15,6 +16,38 @@
 
   // Redemptions are Twitch-only for now.
   const supported = $derived(channel.provider === 'twitch');
+
+  // Title filter: every typed word must appear in the title; titles that start
+  // with the query sort first. Enter redeems when the match is unambiguous.
+  let query = $state('');
+  const usable = (r: Reward) => r.affordable && r.enabled && !r.paused && r.inStock;
+  const shown = $derived.by(() => {
+    const rewards = list?.rewards ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return rewards;
+    const words = q.split(/\s+/);
+    return rewards
+      .filter((r) => words.every((w) => r.title.toLowerCase().includes(w)))
+      .sort((a, b) => Number(b.title.toLowerCase().startsWith(q)) - Number(a.title.toLowerCase().startsWith(q)));
+  });
+  const enterTarget = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null;
+    const exact = shown.find((r) => r.title.toLowerCase() === q);
+    if (exact) return exact;
+    const live = shown.filter(usable);
+    return shown.length === 1 && live.length === 1 ? live[0] : null;
+  });
+
+  function onFilterKey(e: KeyboardEvent) {
+    if (e.key === 'Enter' && enterTarget) {
+      e.preventDefault();
+      clicked(enterTarget);
+    } else if (e.key === 'Escape' && query) {
+      e.stopPropagation();
+      query = '';
+    }
+  }
 
   async function load() {
     if (!supported) return;
@@ -35,6 +68,7 @@
       await api.openExternal(linking.verificationUri);
       await api.pointsLinkWait(); // resolves when approved
       linking = null;
+      store.pointsLinked();
       await load();
     } catch (e) {
       error = String(e);
@@ -48,28 +82,70 @@
       prompting = r;
       promptText = '';
     } else {
-      void redeem(r, null);
+      queue(r, null);
     }
   }
 
-  async function redeem(r: Reward, input: string | null) {
+  // Spending points can't be reversed, so a click starts a short undo window
+  // instead of firing at once. Still one click; nothing to confirm.
+  const UNDO_MS = 3000;
+  type Pending = { reward: Reward; input: string | null; channelId: string };
+  let pending = $state<Pending | null>(null);
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function queue(r: Reward, input: string | null) {
     prompting = null;
+    if (!list) return;
+    if (pending) commit(); // a second click sends the first one now
+    toast = '';
+    pending = { reward: r, input, channelId: list.channelId };
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(commit, UNDO_MS);
+  }
+
+  function undo() {
+    clearTimeout(pendingTimer);
+    const p = pending;
+    pending = null;
+    if (p) flash(`Didn't redeem “${p.reward.title}”.`);
+  }
+
+  function commit() {
+    clearTimeout(pendingTimer);
+    const p = pending;
+    pending = null;
+    if (p) void redeem(p);
+  }
+
+  async function redeem(p: Pending) {
+    const r = p.reward;
     try {
-      await api.redeemReward(list!.channelId, r.id, r.cost, r.title, input);
+      await api.redeemReward(p.channelId, r.id, r.cost, r.title, r.prompt, p.input);
       flash(`Redeemed “${r.title}”.`);
       await load();
     } catch (e) {
-      flash(String(e), true);
+      flash(`Couldn't redeem “${r.title}”: ${String(e)}`, true);
     }
   }
 
+  // Leaving the panel mid-countdown still sends what was clicked.
+  onDestroy(() => {
+    clearTimeout(toastTimer);
+    if (pending) {
+      clearTimeout(pendingTimer);
+      const { reward: r, input, channelId } = pending;
+      api.redeemReward(channelId, r.id, r.cost, r.title, r.prompt, input).catch(() => {});
+    }
+  });
+
   let toastErr = $state(false);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // Confirmations fade after 4 s; errors stay until dismissed.
   function flash(msg: string, err = false) {
     toast = msg;
     toastErr = err;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = ''), 4000);
+    if (!err) toastTimer = setTimeout(() => (toast = ''), 4000);
   }
 
   // Reload when the target channel changes.
@@ -81,165 +157,253 @@
 
 <div class="redeem">
   {#if !supported}
-    <p class="hint">Redemptions are available for Twitch channels.</p>
+    <div class="card center"><p class="hint">Rewards work on Twitch channels.</p></div>
   {:else if loading && !list}
-    <p class="hint">Loading rewards…</p>
+    <div class="card center"><p class="hint">Loading rewards…</p></div>
   {:else if list && !list.linked}
-    <div class="link">
-      <p>Link your Twitch account to spend channel points here. This is only used when you click a reward.</p>
+    <div class="card link">
+      <p>Link your Twitch account to spend channel points here. It's only used when you redeem a reward.</p>
       {#if linking}
-        <p class="code">Enter code <b>{linking.userCode}</b> at <br />{linking.verificationUri}</p>
-        <p class="hint">Waiting for you to approve in the browser…</p>
+        <p class="code">Enter code <b>{linking.userCode}</b> at<br />{linking.verificationUri}</p>
+        <p class="hint">Waiting for you to approve in your browser…</p>
       {:else}
         <button class="btn primary" onclick={link}>Link Twitch account</button>
       {/if}
       {#if error}<p class="err">{error}</p>{/if}
     </div>
   {:else if list}
-    <div class="bar">
-      <span class="bal">{list.balance != null ? `${compact(list.balance)} points` : 'Balance —'}</span>
-      <button class="mini" onclick={load} title="Refresh">↻</button>
-    </div>
     {#if list.rewards.length === 0}
-      <p class="hint">This channel has no custom rewards enabled.</p>
+      <div class="top">
+        <span class="bal">{list.balance != null ? `${compact(list.balance)} pts` : 'Balance —'}</span>
+      </div>
+      <div class="card center"><p class="hint">This channel has no custom rewards turned on.</p></div>
     {:else}
-      <div class="grid">
-        {#each list.rewards as r (r.id)}
-          <button
-            class="reward"
-            class:off={!r.affordable || !r.enabled || r.paused || !r.inStock}
-            style={r.backgroundColor ? `--rw:${r.backgroundColor}` : ''}
-            title={r.prompt || r.title}
-            onclick={() => clicked(r)}
-          >
-            {#if r.image}<img src={r.image} alt="" />{/if}
-            <span class="t">{r.title}</span>
-            <span class="c">{compact(r.cost)}</span>
-            {#if r.paused}<span class="tag">paused</span>{:else if !r.inStock}<span class="tag">out</span>{/if}
-          </button>
-        {/each}
+      <div class="top">
+        <label class="field find">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <span class="sr-only">Filter rewards by title</span>
+          <input type="search" placeholder="Filter rewards…" bind:value={query} onkeydown={onFilterKey} spellcheck="false" autocomplete="off" />
+        </label>
+        <span class="bal" title="Your channel points">{list.balance != null ? `${compact(list.balance)} pts` : 'Balance —'}</span>
+        <button class="btn icon sm quiet" onclick={load} title="Refresh rewards" aria-label="Refresh rewards">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
+        </button>
+      </div>
+      {#if enterTarget}
+        <p class="enter-hint">Press Enter to redeem “{enterTarget.title}”</p>
+      {/if}
+      <div class="card grid-wrap">
+        {#if shown.length === 0}
+          <p class="hint">No rewards match “{query.trim()}”.</p>
+        {/if}
+        <div class="grid">
+          {#each shown as r (r.id)}
+            <button
+              class="reward"
+              class:off={!usable(r)}
+              class:target={enterTarget?.id === r.id}
+              style={r.backgroundColor ? `--rw:${r.backgroundColor}` : ''}
+              title={r.prompt || r.title}
+              aria-disabled={!usable(r)}
+              onclick={() => clicked(r)}
+            >
+              <span class="ico" aria-hidden="true">{#if r.image}<img src={r.image} alt="" />{/if}</span>
+              <span class="t">{r.title}</span>
+              <span class="c">{compact(r.cost)} pts</span>
+              {#if r.paused}<span class="tag">Paused</span>{:else if !r.inStock}<span class="tag">Sold out</span>{:else if !r.affordable}<span class="tag">Need more</span>{/if}
+            </button>
+          {/each}
+        </div>
       </div>
     {/if}
     {#if error}<p class="err">{error}</p>{/if}
   {/if}
 
   {#if prompting}
-    <div class="modal" role="presentation" onclick={() => (prompting = null)}></div>
-    <div class="prompt">
-      <h4>{prompting.title}</h4>
+    <div class="scrim" role="presentation" onclick={() => (prompting = null)}></div>
+    <div class="prompt glass" role="dialog" aria-modal="true" aria-labelledby="prompt-title" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); prompting = null; } }}>
+    <form
+      class="pform"
+      onsubmit={(e) => { e.preventDefault(); if (promptText.trim()) queue(prompting!, promptText.trim()); }}
+    >
+      <h4 id="prompt-title">{prompting.title}</h4>
       {#if prompting.prompt}<p class="hint">{prompting.prompt}</p>{/if}
-      <input bind:value={promptText} placeholder="Your input" />
+      <label class="field">
+        <span class="sr-only">Your message for this reward</span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input bind:value={promptText} placeholder="Type your message" autofocus />
+      </label>
       <div class="row">
-        <button class="btn" onclick={() => (prompting = null)}>Cancel</button>
-        <button class="btn primary" disabled={!promptText.trim()} onclick={() => redeem(prompting!, promptText.trim())}>
-          Redeem · {compact(prompting.cost)}
-        </button>
+        <button type="button" class="btn" onclick={() => (prompting = null)}>Cancel</button>
+        <button type="submit" class="btn primary" disabled={!promptText.trim()}>Redeem · {compact(prompting.cost)} pts</button>
       </div>
+    </form>
     </div>
   {/if}
 
-  {#if toast}<div class="toast" class:err={toastErr}>{toast}</div>{/if}
+  {#if pending}
+    <div class="toast" role="status">
+      <span>Redeeming “{pending.reward.title}”…</span>
+      <button class="toast-btn" onclick={undo}>Undo</button>
+    </div>
+  {:else if toast}
+    <div class="toast" class:err={toastErr} role={toastErr ? 'alert' : 'status'}>
+      <span>{toast}</span>
+      {#if toastErr}<button class="toast-btn" aria-label="Dismiss" onclick={() => (toast = '')}>✕</button>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
   .redeem {
     position: relative;
     height: 100%;
-    overflow-y: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* Content layer inside the glass. */
+  .card {
+    border-radius: 20px;
+    background: var(--inner);
     padding: 12px;
   }
+  .center {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    text-align: center;
+  }
   .hint {
+    margin: 0;
     color: var(--faint);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.5;
   }
   .err {
+    margin: 0;
     color: var(--warn);
-    font-size: 12.5px;
+    font-size: 13px;
+  }
+  .link {
+    display: grid;
+    gap: 12px;
+    align-content: start;
   }
   .link p {
-    font-size: 13px;
+    margin: 0;
+    font-size: 14px;
     line-height: 1.5;
   }
+  .link .btn {
+    justify-self: start;
+  }
   .code {
-    background: var(--bg);
+    padding: 12px;
+    border-radius: 14px;
     border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 10px;
     text-align: center;
   }
   .code b {
-    font: 700 18px var(--mono);
+    font: 700 20px var(--mono);
     letter-spacing: 0.1em;
     color: var(--accent);
     user-select: all;
   }
-  .bar {
+  .top {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 10px;
+    gap: 8px;
+  }
+  .find {
+    flex: 1;
+    min-width: 0;
   }
   .bal {
-    font: 600 13px var(--mono);
-    color: var(--accent);
+    flex: none;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--well);
+    border: 1px solid var(--glass-border);
+    font-size: 13px;
+    font-weight: 800;
   }
-  .mini {
-    background: none;
-    border: 1px solid var(--line);
+  .enter-hint {
+    margin: -2px 0 0 8px;
+    font-size: 12px;
     color: var(--dim);
-    border-radius: 6px;
-    width: 26px;
-    height: 26px;
+  }
+  .grid-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
   }
   .reward {
     position: relative;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 6px 8px;
-    border-radius: 10px;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 108px;
+    padding: 12px;
+    border-radius: 18px;
     border: 1px solid var(--line);
-    background: color-mix(in srgb, var(--rw, var(--accent)) 16%, var(--panel));
+    background: transparent;
     color: var(--text);
-    cursor: pointer;
-    min-height: 92px;
+    text-align: left;
   }
   .reward:hover:not(.off) {
-    border-color: var(--rw, var(--accent));
+    border-color: var(--accent-line);
+  }
+  .reward.target {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
   .reward.off {
-    opacity: 0.4;
+    opacity: 0.45;
     cursor: default;
   }
-  .reward img {
-    width: 28px;
-    height: 28px;
+  .ico {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--rw, var(--accent));
   }
-  .reward .t {
-    font-size: 11.5px;
-    text-align: center;
-    line-height: 1.25;
+  .ico img {
+    width: 24px;
+    height: 24px;
   }
-  .reward .c {
-    font: 600 11px var(--mono);
-    color: var(--accent);
+  .t {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
   }
-  .reward .tag {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    font-size: 9px;
-    text-transform: uppercase;
+  .c {
+    margin-top: auto;
+    font-size: 12px;
+    font-weight: 700;
     color: var(--faint);
   }
-  .modal {
+  .tag {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--dim);
+  }
+  .scrim {
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.4);
@@ -251,26 +415,18 @@
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 51;
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
-    backdrop-filter: blur(var(--blur)) saturate(180%);
-    border: 1px solid var(--glass-border);
-    border-radius: 12px;
-    padding: 18px;
-    width: min(320px, 90vw);
+    width: min(360px, 90vw);
+    padding: 20px;
+    border-radius: 28px;
+  }
+  .pform {
+    display: grid;
+    gap: 12px;
   }
   .prompt h4 {
-    margin: 0 0 8px;
-  }
-  .prompt input {
-    width: 100%;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    color: var(--text);
-    border-radius: 8px;
-    padding: 8px 10px;
-    font: inherit;
-    margin: 8px 0 12px;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
   }
   .row {
     display: flex;
@@ -279,17 +435,35 @@
   }
   .toast {
     position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
-    background: var(--accent);
-    color: #0b0d12;
-    border-radius: 8px;
-    padding: 8px 12px;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 8px 8px 14px;
+    border-radius: 999px;
+    background: var(--text);
+    color: var(--bg);
     font-size: 13px;
-    text-align: center;
+    font-weight: 600;
+    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
   }
   .toast.err {
+    border-radius: 18px;
     background: var(--warn);
+    color: var(--on-warn);
+  }
+  .toast-btn {
+    flex: none;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-weight: 700;
   }
 </style>

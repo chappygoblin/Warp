@@ -19,9 +19,23 @@
 >   `commands.rs` (the ENTIRE UI->core surface; keep narrow), `secrets.rs`
 >   (Windows Credential Manager), `settings.rs` (settings.json; `ui` = frontend prefs blob),
 >   `chat.rs` (IRC-WS chat hub; providers/twitch/chat.rs parses), `windows.rs` (channel + redeem-popout windows), `providers/twitch/points.rs` (redemptions: device-code session, rewards list, user-click redeem ONLY).
-> - Rules: no iframes / embeds / third-party pages in the UI, ever. The UI never
->   fetches provider hosts directly except images; video goes through hls://.
->   Tokens never in plaintext. Twitch loopback port 47822 is fixed.
+> - Rules: no iframes / embeds / third-party pages in the UI, ever — **except**
+>   the one narrow, explicitly approved case in `providers/twitch/webauth.rs`
+>   (`login_via_window`): a throwaway `twitch-web-login` window that loads only
+>   `twitch.tv/login`, is absent from every pattern in `capabilities/default.json`
+>   (so it has zero IPC access), is nav-restricted to `*.twitch.tv`, and closes
+>   itself the moment it captures the `auth-token` cookie (httpOnly, so the
+>   browser engine's own cookie store is the only way to read it — confirmed
+>   2026-11-10 that no OAuth/device-code flow can substitute; see that file's
+>   module doc). That window also allows ONE further carve-out: Twitch's
+>   federated sign-in (Google/Amazon/Apple) opens a `window.open()` popup,
+>   which `on_new_window` permits only toward those 3 hosts (+ twitch.tv),
+>   sharing the login window's WebView2 environment — without this, federated
+>   login just hangs with its buttons greyed out (confirmed 2026-11-10). Do
+>   not add a second such window, or widen either host allowlist, for a
+>   different purpose without the same explicit approval. The UI otherwise never fetches provider
+>   hosts directly except images; video goes through hls://. Tokens never in
+>   plaintext. Twitch loopback port 47822 is fixed.
 > - Unofficial Twitch endpoints (web GQL, client id kimne78…) are an accepted
 >   risk; keep them isolated in `providers/twitch/` and behind a kill-switch.
 

@@ -34,6 +34,7 @@ pub struct SettingsView {
     google_client_id: String,
     google_client_secret: String,
     kick_channels: Vec<String>,
+    seventv_emotes: bool,
 }
 
 #[tauri::command]
@@ -46,6 +47,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> CmdResult<SettingsView>
         google_client_id: s.google_client_id.clone(),
         google_client_secret: s.google_client_secret.clone(),
         kick_channels: s.kick_channels.clone(),
+        seventv_emotes: s.seventv_emotes,
     })
 }
 
@@ -57,6 +59,7 @@ pub async fn save_settings(
     google_client_id: String,
     google_client_secret: String,
     kick_channels: Vec<String>,
+    seventv_emotes: Option<bool>,
 ) -> CmdResult<()> {
     {
         let mut s = state.settings.write().await;
@@ -64,6 +67,9 @@ pub async fn save_settings(
         s.poll_secs = poll_secs.clamp(30, 900);
         s.google_client_id = google_client_id.trim().to_string();
         s.google_client_secret = google_client_secret.trim().to_string();
+        if let Some(v) = seventv_emotes {
+            s.seventv_emotes = v;
+        }
         s.kick_channels = kick_channels.into_iter().map(|x| x.trim().trim_start_matches('@').to_lowercase()).filter(|x| !x.is_empty()).collect();
     }
     state.save_settings().await.map_err(e2s)?;
@@ -134,11 +140,25 @@ pub async fn open_channel(app: AppHandle, provider: ProviderId, channel: String,
 }
 
 /// A channel window reports it gained focus (becomes the audio window).
+/// Identified by the calling window, since its channel can change (§3.4.1).
 #[tauri::command]
-pub async fn channel_focused(app: AppHandle, provider: ProviderId, channel: String) -> CmdResult<()> {
-    let key = format!("{}:{}", provider_key(provider), channel);
-    crate::windows::focused(&app, key).await;
+pub async fn channel_focused(app: AppHandle, window: tauri::WebviewWindow) -> CmdResult<()> {
+    crate::windows::focused(&app, window.label()).await;
     Ok(())
+}
+
+/// Quick switch (§3.4.1): the calling channel window changes channel in place.
+/// Returns "switched", or "focused" if another window already showed it.
+#[tauri::command]
+pub async fn channel_switch(app: AppHandle, window: tauri::WebviewWindow, provider: ProviderId, channel: String, display_name: String) -> CmdResult<String> {
+    let key = format!("{}:{}", provider_key(provider), channel);
+    crate::windows::switch(&app, window.label(), key, display_name).await.map(str::to_string).map_err(e2s)
+}
+
+/// Channel keys of all open channel windows.
+#[tauri::command]
+pub async fn channel_windows(app: AppHandle) -> CmdResult<Vec<String>> {
+    Ok(crate::windows::open_keys(&app).await)
 }
 
 #[tauri::command]
@@ -154,8 +174,8 @@ pub async fn chat_close(state: State<'_, AppState>, provider: ProviderId, channe
 }
 
 #[tauri::command]
-pub async fn chat_send(state: State<'_, AppState>, provider: ProviderId, channel: String, text: String) -> CmdResult<()> {
-    state.chat.send(&format!("{}:{}", provider_key(provider), channel), &text).await.map_err(e2s)
+pub async fn chat_send(state: State<'_, AppState>, provider: ProviderId, channel: String, text: String, reply_to: Option<String>) -> CmdResult<()> {
+    state.chat.send(&format!("{}:{}", provider_key(provider), channel), &text, reply_to.as_deref()).await.map_err(e2s)
 }
 
 fn provider_key(p: ProviderId) -> &'static str {
@@ -178,6 +198,12 @@ pub async fn points_link_start(state: State<'_, AppState>) -> CmdResult<crate::p
 #[tauri::command]
 pub async fn points_link_wait(state: State<'_, AppState>) -> CmdResult<String> {
     state.twitch.points.link_wait().await.map_err(e2s)
+}
+
+/// Login whose Twitch session ended and hasn't been reconnected, or null.
+#[tauri::command]
+pub async fn points_expired(state: State<'_, AppState>) -> CmdResult<Option<String>> {
+    Ok(state.twitch.points.expired_login().await)
 }
 
 #[tauri::command]
@@ -208,9 +234,11 @@ pub async fn redeem_reward(
     reward_id: String,
     cost: u64,
     title: String,
+    prompt: Option<String>,
     input: Option<String>,
 ) -> CmdResult<()> {
-    state.twitch.points.redeem(&channel_id, &reward_id, cost, &title, input.as_deref()).await.map_err(e2s)
+    let prompt = prompt.unwrap_or_default();
+    state.twitch.points.redeem(&channel_id, &reward_id, cost, &title, &prompt, input.as_deref()).await.map_err(e2s)
 }
 
 /// Pop the Redemptions panel out into its own window.
@@ -223,6 +251,53 @@ pub async fn open_redeem(app: AppHandle, provider: ProviderId, channel: String, 
 #[tauri::command]
 pub async fn points_status(state: State<'_, AppState>) -> CmdResult<Option<String>> {
     Ok(state.twitch.points.linked_login().await)
+}
+
+// ---------- User card (click a name in Twitch chat) ----------
+
+#[tauri::command]
+pub async fn user_card(state: State<'_, AppState>, login: String) -> CmdResult<crate::providers::twitch::usercard::UserCard> {
+    state.twitch.user_card(&login).await.map_err(e2s)
+}
+
+/// Open (or focus) the user-card window for a Twitch login.
+#[tauri::command]
+pub async fn open_user(app: AppHandle, login: String, display_name: String) -> CmdResult<()> {
+    crate::windows::open_user(&app, &login, &display_name).map_err(e2s)
+}
+
+// ---------- Twitch ad-free (web session) for subscribed channels ----------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSessionView {
+    pub login: String,
+    pub rejected: bool,
+}
+
+#[tauri::command]
+pub async fn twitch_web_status(state: State<'_, AppState>) -> CmdResult<Option<WebSessionView>> {
+    Ok(state.twitch.web.status().await.map(|(login, rejected)| WebSessionView { login, rejected }))
+}
+
+/// Validate + save a pasted twitch.tv auth-token. Returns the login.
+#[tauri::command]
+pub async fn twitch_web_set(state: State<'_, AppState>, token: String) -> CmdResult<String> {
+    state.twitch.web.set(&token).await.map_err(e2s)
+}
+
+/// Opens an isolated twitch.tv sign-in window and captures the ad-free
+/// session cookie automatically once the user finishes signing in there.
+/// Returns the login. See webauth.rs for why this needs its own window.
+#[tauri::command]
+pub async fn twitch_web_login(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
+    state.twitch.web.login_via_window(&app).await.map_err(e2s)
+}
+
+#[tauri::command]
+pub async fn twitch_web_clear(state: State<'_, AppState>) -> CmdResult<()> {
+    state.twitch.web.clear().await;
+    Ok(())
 }
 
 /// Open a URL in the user's default browser (used by the redemptions link flow).
@@ -297,4 +372,23 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<()> {
 pub fn autostart_enabled(app: AppHandle) -> CmdResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(|e| e2s(anyhow::anyhow!(e)))
+}
+
+// ---------- auto-update (see updater.rs) ----------
+
+#[tauri::command]
+pub fn update_status(app: AppHandle, upd: State<'_, crate::updater::Updater>) -> CmdResult<crate::updater::UpdateStatus> {
+    Ok(upd.status(&app))
+}
+
+/// "Check for updates" in Settings: checks now and downloads if newer.
+#[tauri::command]
+pub async fn update_check(app: AppHandle, upd: State<'_, crate::updater::Updater>) -> CmdResult<crate::updater::UpdateStatus> {
+    upd.check(&app).await.map_err(e2s)
+}
+
+/// "Restart to update": installs the downloaded update; Warp closes and reopens.
+#[tauri::command]
+pub fn update_install(app: AppHandle, upd: State<'_, crate::updater::Updater>) -> CmdResult<()> {
+    upd.install(&app).map_err(e2s)
 }

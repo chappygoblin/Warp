@@ -15,6 +15,12 @@ pub enum Line {
     Message(Box<ChatMessage>),
     /// A NOTICE (e.g. auth failure) surfaced to the user.
     Notice(String),
+    /// ROOMSTATE after JOIN: carries the channel's Twitch user id (`room-id`).
+    RoomState(String),
+    /// Logins present in the channel (membership cap: the NAMES list on join,
+    /// then JOIN lines). Twitch only sends these for channels under ~1,000
+    /// chatters; bigger channels list moderators only.
+    Members(Vec<String>),
     Ignore,
 }
 
@@ -52,6 +58,20 @@ pub fn parse_line(raw: &str) -> Line {
 
     match command {
         "PRIVMSG" => parse_privmsg(&tags, prefix, args).map(|m| Line::Message(Box::new(m))).unwrap_or(Line::Ignore),
+        "ROOMSTATE" => match tags.get("room-id") {
+            Some(id) if !id.is_empty() => Line::RoomState(id.clone()),
+            _ => Line::Ignore,
+        },
+        // :me.tmi.twitch.tv 353 me = #chan :a b c
+        "353" => {
+            let names = args.split_once(" :").map(|(_, n)| n).unwrap_or("");
+            Line::Members(names.split_whitespace().map(|n| n.to_lowercase()).collect())
+        }
+        // :user!user@user.tmi.twitch.tv JOIN #chan
+        "JOIN" => match prefix.and_then(|p| p.split('!').next()) {
+            Some(u) if !u.is_empty() => Line::Members(vec![u.to_lowercase()]),
+            _ => Line::Ignore,
+        },
         "NOTICE" => {
             let text = args.split_once(':').map(|(_, m)| m).unwrap_or(args);
             Line::Notice(text.to_string())
@@ -112,6 +132,10 @@ fn parse_privmsg(
         fragments: build_fragments(text, tags.get("emotes").map(String::as_str).unwrap_or("")),
         system: false,
         ts: crate::poller::now_ms(),
+        reply_parent_msg_id: tags.get("reply-parent-msg-id").filter(|s| !s.is_empty()).cloned(),
+        reply_parent_user_login: tags.get("reply-parent-user-login").filter(|s| !s.is_empty()).cloned(),
+        reply_parent_display_name: tags.get("reply-parent-display-name").filter(|s| !s.is_empty()).cloned(),
+        reply_parent_msg_body: tags.get("reply-parent-msg-body").filter(|s| !s.is_empty()).cloned(),
     })
 }
 
@@ -204,9 +228,37 @@ mod tests {
     }
 
     #[test]
+    fn roomstate_gives_room_id() {
+        let raw = "@emote-only=0;room-id=12345;slow=0 :tmi.twitch.tv ROOMSTATE #chan";
+        assert!(matches!(parse_line(raw), Line::RoomState(id) if id == "12345"));
+    }
+
+    #[test]
+    fn names_and_joins_are_members() {
+        match parse_line(":me.tmi.twitch.tv 353 me = #chan :Pazzer pal_9 bob") {
+            Line::Members(v) => assert_eq!(v, vec!["pazzer", "pal_9", "bob"]),
+            _ => panic!("expected members"),
+        }
+        match parse_line(":pazzer!pazzer@pazzer.tmi.twitch.tv JOIN #chan") {
+            Line::Members(v) => assert_eq!(v, vec!["pazzer"]),
+            _ => panic!("expected members"),
+        }
+    }
+
+    #[test]
     fn notice_is_surfaced() {
         let raw = ":tmi.twitch.tv NOTICE * :Login authentication failed";
         assert!(matches!(parse_line(raw), Line::Notice(t) if t.contains("authentication failed")));
+    }
+
+    #[test]
+    fn reply_tags_are_captured() {
+        let raw = "@display-name=u;reply-parent-msg-id=abc-123;reply-parent-user-login=orig;reply-parent-display-name=Orig;reply-parent-msg-body=hello\\sthere :u!u@u.tmi.twitch.tv PRIVMSG #c :replying";
+        let Line::Message(m) = parse_line(raw) else { panic!() };
+        assert_eq!(m.reply_parent_msg_id.as_deref(), Some("abc-123"));
+        assert_eq!(m.reply_parent_user_login.as_deref(), Some("orig"));
+        assert_eq!(m.reply_parent_display_name.as_deref(), Some("Orig"));
+        assert_eq!(m.reply_parent_msg_body.as_deref(), Some("hello there"));
     }
 
     #[test]
