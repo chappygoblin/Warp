@@ -1,200 +1,205 @@
 # CLAUDE.md
 
-> **v2 is the active codebase: `app/` (Rust + Tauri v2 + Svelte 5).** Spec:
-> `docs/BUILD_SPEC_V2.md` (approved 2026-10-31); gap analysis: `docs/ALIGNMENT_REVIEW.md`;
-> latest progress: `docs/CHANGES_10.md` (phases 1, 3, 4 done; phase 2 removed). Everything below the
-> "Legacy Electron build" heading describes `src/` — kept only as a reference
-> for porting logic (Google OAuth, YouTube /live detection, mute snapshot/restore
-> in `src/renderer/zoom.js`). Do not add features to the Electron build.
->
-> **Out of scope (do not build):** background watch-time simulation and
-> automatic/invisible point claiming were removed from the project on 2026-10-31
-> (see BUILD_SPEC_V2 "Decisions locked"). Do not reintroduce them in any form.
->
-> **v2 quick reference**
-> - Run: `cd app; npm install; npm run app:dev`. Installer: `npm run app:build`.
-> - Checks: `npm run check` (svelte-check), `cd src-tauri; cargo test; cargo clippy`.
-> - Core layout: `src-tauri/src/providers/` (Provider trait; twitch/ youtube kick),
->   `hls.rs` (hls:// proxy — all video traffic, host allowlist), `poller.rs`,
->   `commands.rs` (the ENTIRE UI->core surface; keep narrow), `secrets.rs`
->   (Windows Credential Manager), `settings.rs` (settings.json; `ui` = frontend prefs blob),
->   `chat.rs` (IRC-WS chat hub; providers/twitch/chat.rs parses), `windows.rs` (channel + redeem-popout windows), `providers/twitch/points.rs` (redemptions: device-code session, rewards list, user-click redeem ONLY).
-> - Rules: no iframes / embeds / third-party pages in the UI, ever — **except**
->   the one narrow, explicitly approved case in `providers/twitch/webauth.rs`
->   (`login_via_window`): a throwaway `twitch-web-login` window that loads only
->   `twitch.tv/login`, is absent from every pattern in `capabilities/default.json`
->   (so it has zero IPC access), is nav-restricted to `*.twitch.tv`, and closes
->   itself the moment it captures the `auth-token` cookie (httpOnly, so the
->   browser engine's own cookie store is the only way to read it — confirmed
->   2026-11-10 that no OAuth/device-code flow can substitute; see that file's
->   module doc). That window also allows ONE further carve-out: Twitch's
->   federated sign-in (Google/Amazon/Apple) opens a `window.open()` popup,
->   which `on_new_window` permits only toward those 3 hosts (+ twitch.tv),
->   sharing the login window's WebView2 environment — without this, federated
->   login just hangs with its buttons greyed out (confirmed 2026-11-10). Do
->   not add a second such window, or widen either host allowlist, for a
->   different purpose without the same explicit approval. The UI otherwise never fetches provider
->   hosts directly except images; video goes through hls://. Tokens never in
->   plaintext. Twitch loopback port 47822 is fixed.
-> - Unofficial Twitch endpoints (web GQL, client id kimne78…) are an accepted
->   risk; keep them isolated in `providers/twitch/` and behind a kill-switch.
+Warp (formerly MultiStream) is a **Windows desktop app for watching many live
+streams at once** in a single dashboard with a section per service. It is
+Tauri 2 (Rust core) + Svelte 5 + hls.js, and video is played by the app itself
+through an `hls://` proxy — **no embeds, no iframes, no third-party pages**.
+Version 0.2.0; all eight build phases are shipped.
 
-## Legacy Electron build (`src/`)
-
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
-## What this is
-
-MultiStream — a personal Windows Electron desktop app for watching many Twitch +
-YouTube live streams at once, with automatic Twitch channel-point collection,
-per-tile mute, and a zoom/focus mode that snapshots and restores layout + mute
-state. Vanilla JS, no UI framework. Full requirements: `docs/BUILD_SPEC.md` +
-`docs/BUILD_SPEC_ADDENDUM_1.md`. Credential setup: `docs/SETUP.md`.
-`docs/RESUME.md` tracks session-to-session status (may lag the code).
+- **The app is `app/`.** The Electron v1 app (`src/` at the repo root,
+  `package.json`, `electron-builder.yml`) was deleted when v2 shipped. Do not
+  resurrect it from git history or port features back into it.
+- Spec: `docs/BUILD_SPEC_V2.md` (approved 2026-10-31). Gap analysis:
+  `docs/ALIGNMENT_REVIEW.md`. Design review: `docs/DESIGN_REVIEW.md`.
+  `docs/BUILD_SPEC.md`, `docs/SETUP.md`, `docs/RESUME.md` and
+  `docs/CHANGES_*.md` describe the retired v1 — reference only.
 
 ## Commands
 
 ```powershell
-npm install            # then re-run node node_modules\electron\install.js if the electron binary didn't download
-npm start              # launch the app (electron .) — opens a GUI
-npm run pack           # unpacked build -> dist/win-unpacked/ (fast local test)
-npm run dist           # NSIS installer + portable exe -> dist/ (win x64)
+cd app
+npm install
+npm run app:dev      # tauri dev: Vite on 127.0.0.1:5173 + the Rust core
+npm run check        # svelte-check (UI types)
+npm run app:build    # NSIS installer -> src-tauri\target\release\bundle\nsis\
+
+cd src-tauri
+cargo test           # 21 unit tests, all parsing-heavy code
+cargo clippy
 ```
 
-There is **no test suite, linter, or build step** — `src/` runs as-is. Verification
-is: static read-through, a short `npm start` boot, and hands-on user testing.
+There is no JS test suite. For Rust changes, `cargo test` + `cargo clippy`; for
+UI changes, `npm run check`; for anything that touches playback, chat, windows or
+auth, run `npm run app:dev` and exercise it — those paths cannot be verified by
+compiling.
 
-### Environment gotchas
+## Out of scope — do not build
 
-- Node v24, npm v11.
-- **git is not on PATH.** Prepend it in every shell: `$env:Path += ";C:\Program Files\Git\cmd"`.
-- npm has a script-approval policy; after any `npm install` the Electron binary
-  often fails to download — re-run `node node_modules\electron\install.js`.
-- Electron binary: `node_modules\electron\dist\electron.exe`.
-- Persisted app data (tokens, layout, caches, settings, window bounds):
-  `%APPDATA%\multistream\multistream.json` via `electron-store`.
-- Rotating log: `%APPDATA%\multistream\logs\main.log` (also shown in Settings → System).
-- The user must supply their own Twitch Client ID and Google OAuth desktop
-  client (ID + secret) at runtime via Settings; none are bundled.
+- **Background watch-time simulation and automatic/invisible channel-point
+  claiming were removed from the project on 2026-10-31** (see BUILD_SPEC_V2
+  "Decisions locked"). Never reintroduce them in any form. Redemptions happen
+  **only** on an explicit click.
+- No second credential flow for ad-free Twitch playback, and no widening of the
+  `webauth.rs` host allowlists (see *Security* below).
+- No new third-party pages, webviews or embeds in the UI for any purpose without
+  explicit approval, in writing, for that specific case.
 
-## Architecture
+## Layout
 
-Three processes/contexts, strict boundary between them:
+```
+app/
+  src/                    Svelte 5 UI — the app's own UI only
+    App.svelte            picks the window: dashboard / channel / redeem / user card
+    components/           TopBar, Section, Tile, Player, Chat, SidePanel, ChannelView,
+                          Redemptions, Summary, UserCard, Settings, Drawer, banners
+    lib/                  api.ts (EVERY core call), store.svelte.ts, chatSessions.svelte.ts,
+                          types.ts, theme.svelte.ts, prefs.svelte.ts, glide.ts
+  src-tauri/src/
+    lib.rs                builder: plugins, hls: protocol, setup, invoke_handler
+    state.rs              AppState + Snapshot; the one place providers are registered
+    commands.rs           the ENTIRE UI -> core surface (keep it narrow)
+    providers/            mod.rs = Provider trait; twitch/ (auth, playback, chat,
+                          points, webauth, usercard), youtube/ (auth, chat), kick/ (chat)
+    hls.rs                hls:// proxy: allowlist, playlist rewrite, low-quality variant
+    poller.rs             live detection -> "live:update"
+    chat.rs               ref-counted chat connections per channel
+    windows.rs            channel / redeem-popout / user-card windows, audio ownership
+    settings.rs           settings.json (non-secret)      secrets.rs  Credential Manager
+    summary.rs            7TV: seventv.rs                updater.rs  tray.rs
+    app_ids.rs            built-in Twitch Client ID      logging.rs  daily log files
+  src-tauri/capabilities/default.json   window globs + permitted plugin commands
+```
 
-- **`src/main/`** — Node/Electron main process. Owns windows, OAuth loopback
-  servers, live-detection polling, `electron-store`, and the renderer HTTP server.
-- **`src/preload/index.js`** — the *entire* renderer API surface. Exposes only
-  `window.api` (store get/set, settings, auth, live snapshot/poll, session
-  clear, app actions) plus a whitelisted `on(channel, cb)` for four main→renderer
-  push events (`live:twitch`, `live:youtube`, `youtube:subs`, `auth:changed`).
-  Keep this narrow — it's the audit boundary.
-- **`src/renderer/`** — vanilla ESM UI. Entry `renderer.js` builds the shell and
-  wires modules: `state.js` (central store + pub/sub), `grid.js` (one instance
-  per content tab), `sidebar.js` (live channel list, Streamers tab only),
-  `settings.js`, `zoom.js` (per-tab focus snapshot/restore), `webviewScripts.js`
-  (injected guest scripts).
-- **`src/shared/`** — dependency-free. `constants.js` is CommonJS (`require`d by
-  main only — the renderer never imports it; it gets config via
-  `window.api.settings`). `layout.js` / `twitchSelectors.js` are ESM, imported by
-  the renderer over HTTP. `layout.js` also defines `TABS` and `tileId(tabId,
-  platform, channel)`.
+One SPA bundle serves four window kinds, chosen by query string: no params =
+dashboard; `?channel=provider:login&name=…` = channel window;
+`?panel=redeem&channel=…` = redemptions popout; `?panel=user&login=…` = user card.
 
-### Content tabs
+## Architecture rules
 
-The UI is three independent grids (`layout.TABS`): `streamers` (live channels +
-miners), `ytvideos` (a channel-grouped list + focused single-video view —
-`src/renderer/ytfeed.js`, NOT a `createGrid` instance — backed by
-`src/main/media/youtube.js` + `poller` passthroughs + `window.api.youtube.*`;
-list rows come from the grouped `cache.youtubeFeed`, the video view fetches
-`videoDetails`/`comments` on open, Like/Unsubscribe need
-`auth.google.canWrite` which requires the `youtube.force-ssl` scope; `youtubeSeen`
-store key drives the "new" dots), `services` (`kind: 'web'` mini-browser tiles —
-placeholder in Phase 1). State lives at
-`state.tabs[<id>]` = `{ tiles, zoomed, focusId, zoomSnapshot, muteMemory,
-pointsClaimed }` with `state.activeTab`; use `store.curTab()` / `store.tabState(id)`.
-Tile ids are `"<tab>:<platform>:<channel>"` — id-taking helpers derive the tab
-from the prefix. `renderer.js` mounts **all three panes at once**; inactive ones
-are hidden with `visibility:hidden` (NEVER `display:none` — that reloads their
-webviews), so background tabs keep playing. `store.setActiveTab()` mutes the
-tab you leave and restores it from `muteMemory` on return, gated by the
-`backgroundTabsMuted` setting. `loadLayout()` migrates the pre-tabs flat
-`layout` into the Streamers tab. Phases 2–3 (real Services web tiles +
-per-partition host-allowlist relaxation; castlabs `@castlabs/electron-releases`
-Widevine build) are not done — see `docs/CHANGES_5.md` / `docs/RESUME.md`.
+- **The UI never fetches provider hosts directly** (except images) and never sees
+  tokens. Everything goes through `commands.rs`; add a command there rather than
+  reaching out from the component. `api.ts` mirrors the command list one-for-one.
+- **Providers implement `Provider`** (`id`, `name`, `available`, `account`,
+  `followed_live`, `resolve_playback`). Adding a service = a module under
+  `providers/` + one entry in `AppState::load`'s `providers` vec; the dashboard
+  renders one section per provider in that order.
+- **Playback** always returns an `hls://` URL from `playback_url` (`hls::proxied`).
+  `ALLOWED_HOST_SUFFIXES` in `hls.rs` is the whole egress allowlist for video;
+  `q=low` keeps only the lowest-bandwidth video rendition for tiles. Twitch's
+  `#EXT-X-TWITCH-PREFETCH` lines are listed as ordinary segments on purpose —
+  removing that costs ~4 s of latency.
+- **Audio ownership** (`windows.rs`): channel-window labels (`chan-N`) are fixed
+  for life; `channel_windows` maps label -> the channel it currently shows and the
+  last entry owns the audio (`channel:audio`). While any channel window is open the
+  dashboard is muted (`store.effectiveMuted`). Quick switch changes a window's
+  channel in place and must keep the core and the UI in agreement (see
+  `ChannelView.pick`, which queues clicks so the last one wins).
+- **Chat** (`chat.rs`) is ref-counted per `provider:login` and shared by the
+  drawer and channel windows; providers emit one normalised `ChatMessage`
+  (`chatmsg.rs`) as `chat:<key>`. On the UI side, `ChatSession` is keyed by
+  channel and **outlives its component** — never tear it down on unmount or tab
+  switch, and keep the chat pane mounted-but-hidden (`hidden`), not unmounted.
+- **State**: `store.svelte.ts` is the single UI store (snapshot, mute set, open
+  windows, favourites, `playbackEpoch`, `chatPulse`). `store.select()` deliberately
+  keeps object identity so re-selecting the same tile doesn't reconnect chat.
+- **Polling**: one loop for all providers, `poke` wakes it early (manual refresh,
+  login, settings change), failures back off 30 s -> 600 s while keeping the last
+  live list. Go-live notifications fire only for `favorites` keys, only on the
+  live edge, and never on the first sweep.
 
-### The renderer is served over HTTP, not file://
+## Security and legal constraints (do not regress)
 
-`src/main/rendererServer.js` runs an in-process static server on
-`http://localhost:47823` (`127.0.0.1`, GET/HEAD only, no dynamic execution,
-path-traversal + null-byte blocked). Web root is `src/` but only the `renderer/`
-and `shared/` subtrees are served; index is `/renderer/index.html`. This exists
-so the page has a real hostname (`localhost`) that the Twitch/YouTube **embed
-players and chat widgets validate `parent=` / `embed_domain=` against**. Main-window
-navigation is locked to this origin.
+- **No iframes, embeds or third-party pages in the UI, ever** — with exactly one
+  approved exception: `providers/twitch/webauth.rs::login_via_window`. It opens a
+  throwaway `twitch-web-login` window at `twitch.tv/login`, reads the httpOnly
+  `auth-token` cookie from the WebView's own cookie store, and closes. That window
+  matches **none** of the globs in `capabilities/default.json`, so it has zero IPC
+  access; navigation is restricted to `*.twitch.tv`; its `on_new_window` allows
+  only Twitch's federated sign-in popup (Google / Amazon / Apple / twitch.tv) built
+  on the same WebView2 environment. Do not add a second such window or widen those
+  hosts for any other purpose.
+- **Tokens never touch disk in plaintext.** `secrets.rs` stores them in Windows
+  Credential Manager as `Warp/twitch`, `Warp/twitch-points`, `Warp/twitch-web`,
+  `Warp/youtube`; entries from the old `MultiStream` service are moved across on
+  first read. Never log a token, never commit one, never add it to
+  `settings.json` (`settings.rs` is for non-secret config only). `.gitignore`
+  covers `*.key`, `.env`, `node_modules/`, `dist/`, `src-tauri/target/`.
+- `settings.json` may carry `twitch_client_id` to point a build at a different
+  Twitch app, but the built-in ID (`app_ids.rs`) is the default and is public by
+  design (implicit grant, no client secret). The registered redirect URL must stay
+  `http://localhost:47822/twitch/callback` — the loopback port is fixed.
+- **Unofficial endpoints are an accepted risk, kept isolated**: Twitch web GQL
+  playback tokens, the TV-client redemptions session, `webauth.rs`, and Kick's
+  v2 API all live inside their provider module and must degrade gracefully.
+  Playback token order is web session -> TV session -> anonymous, and every
+  fallback is logged at warn. `points.rs` is user-initiated only.
+- YouTube live detection scrapes the channel `/live` page **on purpose**: it
+  costs no API quota. Only chat and subscriptions use the Data API.
+- Any new hosted webview or navigation needs its hosts added to a nav guard, not
+  to a global allowlist.
 
-### Tiles vs. miners — two separate webviews per Twitch channel
+## App data, ports, events
 
-- **Display tile** = a clean chrome-free embed: `player.twitch.tv/?channel=…&parent=localhost`
-  or `youtube-nocookie.com/embed/<id>`. Chat is a *separate* webview
-  (`twitch.tv/embed/<c>/chat`, `youtube.com/live_chat`) added to the DOM only
-  when the tile is zoom-focused or its per-tile Chat toggle is on.
-- **Channel-point miner** = a hidden off-screen full-page `twitch.tv/<channel>`
-  webview (host `#ms-miner-host`), one per distinct channel with points enabled,
-  muted, injecting only the points-claim script (`src/shared/twitchSelectors.js`
-  selectors; 8s claim cooldown). This is the ToS grey area; a one-time ack modal
-  gates it. The `+N` badge on a tile is that channel's session claim count.
-- **Never re-`appendChild` a DOM node containing a `<webview>`** — moving it
-  reloads the guest. `grid.js` appends each tile once on creation and expresses
-  visual order via CSS `order`, not DOM position.
-- Mute = `webview.setAudioMuted()` primary, with a trimmed injected-script fallback.
+- Settings: `%APPDATA%\com.chappy.warp\settings.json` (one-time copy from
+  `com.chappy.multistream`; leave that migration in place). Frontend prefs live in
+  its `ui` blob; theme, low-latency, chat tint and chatter history live in the
+  WebView's localStorage (`warp.theme`, `warp.chatTint`, `warp.lowLatency`,
+  `warp.bubbles.collapsed`, `warp.chatters.<key>`) and are synced between windows
+  with `storage` events.
+- Logs: `%LOCALAPPDATA%\com.chappy.warp\logs\warp.<date>.log`, 7 days, `info` by
+  default with `warp_lib=debug` (override with `RUST_LOG`).
+- Ports: **47822** Twitch OAuth loopback (fixed, shared with the old Electron app —
+  close that before signing in), Vite dev **5173**, Google OAuth loopback is
+  ephemeral. Video goes over `http://hls.localhost/p?u=…` on Windows (CSP in
+  `tauri.conf.json` allows `hls:` and `http://hls.localhost`).
+- Events: `live:update`, `chat:<key>`, `chatters:<key>`, `channels:changed`,
+  `channel:audio`, `points:expired`, `update:ready`.
 
-### Live detection
+## UI conventions
 
-`src/main/poller.js` owns two independent loops (Twitch followed-live, YouTube
-subscribed-live) with backoff and in-flight coalescing (a manual force-poll joins
-the running sweep). Detection logic is in `src/main/live/twitch.js` and
-`src/main/live/youtube.js`; `src/main/net.js` is the shared HTTP helper. YouTube
-"is live" is HTML detection of the channel `/live` page, with an opt-in search-API
-fallback that costs quota.
+- Liquid Glass, two layers: solid content (`--inner`: tiles, chat log, cards) and
+  floating glass (`--glass`: top bar, drawer, settings sheet, dialogs). Keep text
+  off the blurred layer.
+- Colour roles are semantic: `--accent` = things you do, `--signal` = sound. Don't
+  paint selection in `--signal`.
+- Themes are Midnight / Nebula / Slate (`html[data-theme]`); Pebble is automatic
+  when Windows is in light mode, so there is no in-app light/dark switch. Honour
+  `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`,
+  which `styles.css` already handles.
+- Accessibility is part of the design, not a pass at the end: real focus
+  management in dialogs, ARIA tab/radiogroup/combobox patterns, keyboard
+  alternatives for every pointer action, and status never carried by colour alone
+  (chat badges carry a letter).
+- Shortcuts: F5 refresh, Ctrl+F filter, Ctrl+B drawer, Ctrl+Shift+M mute all,
+  Ctrl+, settings, Esc closes dialogs.
 
-### Auth
+## Releases and the updater
 
-`src/main/auth/twitch.js` and `src/main/auth/google.js` run OAuth via localhost
-loopback. **Twitch uses fixed port 47822** (`TWITCH_REDIRECT_URI` must match the
-registered Twitch app redirect URL exactly); Google uses an ephemeral port.
-Sessions are partitioned (`persist:twitch`, `persist:youtube`). A dead/revoked
-Google refresh token drops the session rather than looping.
+`updater.rs` checks GitHub after launch and every 6 h, downloads and
+signature-verifies, then waits for the user's **Restart to update** — it is driven
+from Rust, so no WebView capability is involved.
 
-### IPC
+- `.github/workflows/release.yml` (repo root) builds, signs and drafts a release on
+  a `v*` tag. It needs repo secrets `TAURI_SIGNING_PRIVATE_KEY` and
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and passes
+  `--config src-tauri/tauri.release.conf.json` so `createUpdaterArtifacts` is only
+  enabled in CI — a local `npm run app:build` must never require the private key.
+- **Not live yet:** `tauri.conf.json` still has placeholder `plugins.updater.pubkey`
+  and an `OWNER/REPO` endpoint. Until both are real, "Check for updates" fails
+  with a logged error; don't paper over it.
+- Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` **and**
+  `package.json`, then tag `v<version>`; the workflow rejects a mismatch. Draft
+  releases are invisible to installed copies until published.
 
-All `ipcMain` handlers live in `src/main/ipc.js` (single file so the preload
-surface is auditable). `store:get`/`store:set` from the renderer are restricted
-to allowlisted top-level keys (`READABLE` / `WRITABLE` sets) — the renderer
-cannot touch `tokens`, `credentials`, etc.
+## Working style
 
-## Security model (don't regress)
-
-- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` in renderer
-  and every attached `<webview>`.
-- `will-attach-webview` strips `preload` and forces the hardened prefs; webview
-  `src`, navigations, and redirects are host-allowlisted to
-  `ALLOWED_WEBVIEW_HOSTS` (Twitch / YouTube / Google only).
-- `<webview>` tags allowed only on the main window. External links open via
-  `shell.openExternal`; window-open is denied.
-- CSP `frame-src` restricted to the four embed hosts. No telemetry; network egress
-  is Twitch, Google, YouTube only.
-
-## Ports (all significant)
-
-- **47822** — Twitch OAuth loopback (fixed; must match Twitch app redirect URL).
-- **47823** — renderer HTTP server (fixed; `RENDERER_PORT` in `src/shared/constants.js`).
-- ephemeral — Google OAuth loopback.
-
-## Working style for this repo
-
-`docs/RESUME.md` describes an orchestrated coding-agent / review-agent loop with
-`docs/CHANGES_<n>.md` and `docs/REVIEW_LOG.md` artifacts. The review agent audits
-against `BUILD_SPEC.md` §6 + the addendum and never edits source. Small obvious
-bug fixes during live testing are committed directly; larger changes go through
-the loop. The user saying the exact words **"complete project"** is the trigger to
-run `npm run dist` and hand over the installer.
+- Keep `README.md` (root pointer + `app/README.md`), this file and the docs honest
+  about what actually works: YouTube and Kick are implemented in the core but their
+  Settings controls are deliberately disabled behind a "Coming soon" fieldset
+  pending a Google-OAuth and Kick/Cloudflare re-check. Re-enabling them is a
+  tested change, not a CSS edit.
+- Don't invent features or file scaffolding the task doesn't need; match the
+  surrounding code, comments and comment density.
+- Windows is the only supported target (Credential Manager, NSIS, tray). The
+  non-Windows `keyring` fallback is an in-memory mock for development only.
+- Only commit when asked, and never claim a behaviour works unless you ran it.
