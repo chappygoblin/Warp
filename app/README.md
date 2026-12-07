@@ -7,7 +7,7 @@ service (Twitch, YouTube, Kick, …). Video is played natively by the app (hls.j
 its own `<video>`, feeding off a locked-down `hls://` proxy) — no embeds, no
 iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: v0.3.1 — all eight build phases shipped
+## Status: v0.3.2 — all eight build phases shipped
 
 | Works now | Notes |
 |---|---|
@@ -24,8 +24,8 @@ iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 | Twitch user card | Click a name in chat: profile, followers, past streams, schedule grid |
 | Stream summary panel | Uptime, viewers, chat/min, top emotes, title/category history, streamer calendar |
 | Go-live alerts for favourites | Desktop notification only on the live edge |
-| System tray + start with Windows | Closing the window hides to tray; quit from the tray icon |
-| Themes, low-latency toggle, background update download | Midnight / Nebula / Slate, plus automatic Pebble in Windows light mode; optional dev channel |
+| System tray + start with Windows | Closing the window hides to tray by default (Settings → General); quit from the tray icon |
+| Themes, low-latency toggle, background update download | Dark and light theme lists behind a Dark/Light toggle: Midnight / Nebula / Slate / Ember / Reef / Grove / Dusk and Pebble / Daybreak / Frost / Meadow / Blossom / Harbor / Graphite; optional dev channel |
 
 New live channels appear in their section automatically, muted. A collapsed
 section plays nothing.
@@ -62,7 +62,7 @@ Close the old Electron app first: both use port 47822 for sign-in.
 ## Build an installer
 
 ```powershell
-npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.1_x64-setup.exe
+npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.2_x64-setup.exe
 ```
 
 `npm run app:build` deliberately does **not** create updater artifacts, so it
@@ -76,7 +76,8 @@ to add them; see *Auto-update* below.
 - Tokens: Windows Credential Manager, all under *Warp*:
   `twitch` (sign-in), `twitch-points` (rewards/playback session),
   `twitch-web` (ad-free web session), `youtube` (Google tokens). Entries saved by
-  MultiStream are moved across on first read.
+  MultiStream are moved across on first read. Uninstalling deletes them
+  (`src-tauri/installer-hooks.nsh`), so a reinstall starts signed out.
 - Logs: `%LOCALAPPDATA%\com.chappy.warp\logs\warp.<date>.log` (7 days kept)
 - UI prefs (collapse state, unmuted tiles) live in `settings.json` → `ui`;
   theme, low-latency and chat-bubble choices live in the webview's localStorage.
