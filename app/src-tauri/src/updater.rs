@@ -10,7 +10,9 @@ pub const EVENT_READY: &str = "update:ready";
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(30);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const STABLE_MANIFEST: &str = "/releases/latest/download/";
-const DEV_TAG: &str = "dev";
+// Not `dev`: GitHub will not let a tag name from an immutable release be reused,
+// and the first `dev` prerelease was published immutable.
+const DEV_TAG: &str = "dev-build";
 
 struct Pending {
     update: Update,

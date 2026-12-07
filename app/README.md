@@ -120,7 +120,8 @@ capability is involved.
 There are two channels. **Stable** is `releases/latest`, so GitHub's own rule
 skips drafts and pre-releases. **Dev** is opt-in under **Settings → Dev
 versions** (`dev_updates` in `settings.json`): it reads
-`releases/download/dev/latest.json`, the rolling prerelease tagged `dev`, so
+`releases/download/dev-build/latest.json`, the rolling prerelease tagged
+`dev-build`, so
 turning it on never affects anyone who leaves it off. Switching channels drops
 any download from the other channel.
 
@@ -140,8 +141,12 @@ To turn it on:
    `package.json`, tag `v<version>`, push the tag, then **publish** the draft
    release (installed copies only see published releases).
 5. To ship a dev build, bump the version and run the Release workflow by hand
-   (Actions → Release → Run workflow). It replaces the prerelease tagged `dev`
-   and publishes its `latest.json`; opt-in copies pick it up on the next check.
+   (Actions → Release → Run workflow). It uploads to a draft, then publishes the
+   prerelease tagged `dev-build`; opt-in copies pick up its `latest.json` on the
+   next check. (The tag is not `dev`: GitHub won't let a tag that belonged to an
+   immutable release be reused, and the first `dev` release was published
+   immutable. Drafting first keeps the upload valid even if the repo's
+   immutable-releases rule is switched back on.)
 
 ## Twitch app
 
