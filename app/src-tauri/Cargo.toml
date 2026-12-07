@@ -1,6 +1,6 @@
 [package]
 name = "warp-app"
-version = "0.3.0"
+version = "0.3.1"
 description = "Warp: a single pane of glass for Twitch, YouTube and Kick live streams"
 authors = ["Chappy Goblin"]
 edition = "2021"

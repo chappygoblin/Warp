@@ -4,7 +4,7 @@ Warp (formerly MultiStream) is a **Windows desktop app for watching many live
 streams at once** in a single dashboard with a section per service. It is
 Tauri 2 (Rust core) + Svelte 5 + hls.js, and video is played by the app itself
 through an `hls://` proxy — **no embeds, no iframes, no third-party pages**.
-Version 0.3.0; all eight build phases are shipped.
+Version 0.3.1; all eight build phases are shipped.
 
 - **The app is `app/`.** The Electron v1 app (`src/` at the repo root,
   `package.json`, `electron-builder.yml`) was deleted when v2 shipped. Do not
