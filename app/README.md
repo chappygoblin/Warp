@@ -110,7 +110,7 @@ Checks: `npm run check` (UI types), `cargo test` / `cargo clippy` in `src-tauri`
 F5 refresh live status · Ctrl+F filter · Ctrl+B chat drawer · Ctrl+Shift+M mute
 all · Ctrl+, settings · Esc closes dialogs.
 
-## Auto-update (wired, not yet enabled)
+## Auto-update
 
 `updater.rs` checks GitHub shortly after launch and every 6 hours, downloads and
 signature-verifies a newer release in the background, and only installs when the
@@ -123,17 +123,19 @@ versions** (`dev_updates` in `settings.json`): it reads
 `releases/download/dev-build/latest.json`, the rolling prerelease tagged
 `dev-build`, so
 turning it on never affects anyone who leaves it off. Switching channels drops
-any download from the other channel.
+any download from the other channel, and nothing ever downgrades: turning Dev
+versions off keeps the installed build and only changes which channel is checked
+from then on.
 
-It cannot work yet: `tauri.conf.json` still has the placeholders
-`"pubkey": "REPLACE_WITH_CONTENTS_OF_warp.key.pub"` and
-`"endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"]`.
-To turn it on:
+`plugins.updater.pubkey` in `tauri.conf.json` is the minisign public key that
+matches the `TAURI_SIGNING_PRIVATE_KEY` secret CI signs with, and `endpoints`
+points at `https://github.com/chappygoblin/Warp/releases/latest/download/latest.json`.
+To recreate the key, or to point a fork at itself:
 
 1. Generate a signing key once: `npm run tauri -- signer generate -w $HOME/.tauri/warp.key`
    and put the **contents of `warp.key.pub`** into `plugins.updater.pubkey`
    (keep `warp.key` private — `*.key` is gitignored).
-2. Point `endpoints` at the real public repo, e.g.
+2. Point `endpoints` at your repo, e.g.
    `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`.
 3. Add repo secrets `TAURI_SIGNING_PRIVATE_KEY` (contents of `warp.key`) and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
