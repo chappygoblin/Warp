@@ -6,11 +6,21 @@
 #                                         only see published releases
 #                                         (releases/latest skips drafts and
 #                                         pre-releases).
-#   - run this workflow by hand        -> *dev* build, published as a prerelease
-#                                         tagged "dev" (a rolling channel).
+#   - run this workflow by hand        -> *dev* build, a prerelease tagged
+#                                         "dev-build" (a rolling channel).
 #                                         Settings -> Dev versions opts in;
 #                                         the updater reads
-#                                         releases/download/dev/latest.json.
+#                                         releases/download/dev-build/latest.json.
+#                                         The tag is not "dev": GitHub never lets
+#                                         a tag that belonged to an immutable
+#                                         release be reused, and the first "dev"
+#                                         release was immutable.
+#                                         The dev release is drafted first and
+#                                         published after the upload, so the
+#                                         assets are attached while the release is
+#                                         still mutable. Drafting is what keeps
+#                                         this working even with the repo's
+#                                         immutable-releases rule switched on.
 # Bump the version before dispatching a dev build: the updater only installs a
 # higher semver version than the running one.
 #
@@ -73,10 +83,10 @@ jobs:
         shell: pwsh
         run: |
           if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
-            "tag=dev"                          >> $env:GITHUB_OUTPUT
+            "tag=dev-build"                    >> $env:GITHUB_OUTPUT
             "name=Warp dev build"              >> $env:GITHUB_OUTPUT
             "body=Rolling dev-channel build of Warp. Opt in under Settings -> Dev versions." >> $env:GITHUB_OUTPUT
-            "draft=false"                      >> $env:GITHUB_OUTPUT
+            "draft=true"                       >> $env:GITHUB_OUTPUT
             "prerelease=true"                  >> $env:GITHUB_OUTPUT
           } else {
             "tag=${{ github.ref_name }}"       >> $env:GITHUB_OUTPUT
@@ -115,3 +125,14 @@ jobs:
           releaseDraft: ${{ steps.rel.outputs.draft == 'true' }}
           prerelease: ${{ steps.rel.outputs.prerelease == 'true' }}
           includeUpdaterJson: true   # uploads latest.json for the in-app updater
+
+      # A release is only immutable once it is published, so the dev build is
+      # uploaded as a draft and promoted here. tauri-action would publish before
+      # uploading if draft=false, and GitHub rejects asset uploads to a published
+      # immutable release (HTTP 422).
+      - name: Publish the dev release
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit dev-build --draft=false --prerelease --repo ${{ github.repository }}

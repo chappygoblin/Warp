@@ -180,11 +180,13 @@ signature-verifies, then waits for the user's **Restart to update** — it is dr
 from Rust, so no WebView capability is involved.
 
 Two channels: **stable** (`releases/latest`) and the opt-in **dev** channel (the
-rolling prerelease tagged `dev`, `.../releases/download/dev/latest.json`). The
+rolling prerelease tagged `dev-build`, `.../releases/download/dev-build/latest.json`). The
 choice is `dev_updates` in `settings.json`, surfaced as **Dev versions** in
 Settings; every check re-reads it, and switching channels discards a download
 from the other one. A `v*` tag publishes a stable draft; a manual workflow
-dispatch of `release.yml` replaces the dev prerelease.
+dispatch of `release.yml` replaces the dev prerelease, uploading to a draft and
+publishing it afterwards so the assets are attached while the release is still
+mutable.
 
 - `.github/workflows/release.yml` (repo root) builds, signs and drafts a release on
   a `v*` tag. It needs repo secrets `TAURI_SIGNING_PRIVATE_KEY` and
