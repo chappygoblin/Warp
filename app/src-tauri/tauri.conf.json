@@ -39,9 +39,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_CONTENTS_OF_warp.key.pub",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM2N0RCOTJFN0UwMzc5ODcKUldTSGVRTitMcmw5eGkrNExJSFhCcjJRRGNsQTZzdUJnV0FXdC9HNGc3WVpQZWJ2Y0Q5SlpEWHcK",
       "endpoints": [
-        "https://github.com/OWNER/REPO/releases/latest/download/latest.json"
+        "https://github.com/chappygoblin/Warp/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
