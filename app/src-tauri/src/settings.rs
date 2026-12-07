@@ -2,28 +2,19 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Non-secret settings, persisted as JSON in the app config dir.
-/// Tokens are NOT stored here — see `secrets.rs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Public Client ID of the user's own Twitch developer app.
     pub twitch_client_id: String,
-    /// Live-detection poll interval in seconds (min 30).
     pub poll_secs: u64,
-    /// Google OAuth desktop client (YouTube). Secret is non-confidential (PKCE).
     pub google_client_id: String,
     pub google_client_secret: String,
-    /// YouTube channelIds never swept for live status.
     pub youtube_exclude: Vec<String>,
-    /// Kick channel slugs to watch (manual list; Kick has no followed API here).
     pub kick_channels: Vec<String>,
-    /// Channel keys ("provider:login") to notify on when they go live.
     pub favorites: Vec<String>,
-    /// Show 7TV emotes in Twitch chat (third-party service; off by default).
     pub seventv_emotes: bool,
-    /// Opaque UI preferences blob owned by the frontend
-    /// (section order/collapse, unmuted tiles, ...).
+    pub dev_updates: bool,
+    pub auto_claim_bonus: bool,
     pub ui: serde_json::Value,
 }
 
@@ -38,6 +29,8 @@ impl Default for Settings {
             kick_channels: Vec::new(),
             favorites: Vec::new(),
             seventv_emotes: false,
+            dev_updates: false,
+            auto_claim_bonus: false,
             ui: serde_json::Value::Null,
         }
     }
@@ -58,7 +51,6 @@ impl Settings {
         }
     }
 
-    /// Atomic-ish save: write a temp file then rename over the original.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

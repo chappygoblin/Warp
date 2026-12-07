@@ -1,28 +1,14 @@
-//! `hls://` custom protocol.
-//!
-//! The UI plays streams with hls.js in its own <video> element. Every playlist
-//! and segment request goes through this proxy so that:
-//!   - there are no CORS problems with provider CDNs,
-//!   - the UI never talks to third-party hosts directly (allowlisted here),
-//!   - tiles can request a "low" master playlist containing only the
-//!     lowest-bitrate video rendition (cheap 10+ tile grids).
-//!
-//! URL shape (what the UI loads):
-//!   Windows:  http://hls.localhost/p?u=<urlencoded upstream>[&q=low]
-//!   Others:   hls://localhost/p?u=<urlencoded upstream>[&q=low]
-
 use tauri::http::{header, Request, Response, StatusCode};
 use url::Url;
 
-/// Upstream host suffixes the proxy will fetch from.
 const ALLOWED_HOST_SUFFIXES: &[&str] = &[
-    "ttvnw.net",       // Twitch usher + playlists
-    "live-video.net",  // Twitch / Kick (IVS) playlists + segments
-    "jtvnw.net",       // Twitch CDN
+    "ttvnw.net",
+    "live-video.net",
+    "jtvnw.net",
     "twitch.tv",
-    "googlevideo.com", // YouTube (phase 5)
+    "googlevideo.com",
     "youtube.com",
-    "kick.com",        // Kick (phase 6)
+    "kick.com",
 ];
 
 pub fn base() -> &'static str {
@@ -67,7 +53,6 @@ pub async fn handle(http: &reqwest::Client, req: Request<Vec<u8>>) -> Response<V
     if req.method() == tauri::http::Method::OPTIONS {
         return reply(StatusCode::NO_CONTENT, "text/plain", Vec::new());
     }
-    // Parse ?u=...&q=... from the request URI.
     let full = format!("http://x{}", req.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/"));
     let Ok(me) = Url::parse(&full) else { return err(StatusCode::BAD_REQUEST, "bad uri") };
     let mut upstream = None;
@@ -115,26 +100,14 @@ pub async fn handle(http: &reqwest::Client, req: Request<Vec<u8>>) -> Response<V
     reply(status, &ctype, bytes.to_vec())
 }
 
-/// Rewrites every URI in a playlist to go back through this proxy. If `low` and
-/// this is a master playlist, keeps only the lowest-bandwidth variant that has
-/// video (a RESOLUTION attribute).
-///
-/// Twitch low latency: with `fast_bread=true` Twitch lists the next segments
-/// early as `#EXT-X-TWITCH-PREFETCH:<url>`, before they are finished. hls.js
-/// ignores that tag, which leaves the app several seconds behind the Twitch
-/// site, so each one is listed as an ordinary segment instead (the same
-/// approach Streamlink uses). Its duration is taken from the last #EXTINF.
 pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
     let lines: Vec<&str> = body.lines().collect();
     let mut keep = vec![true; lines.len()];
-    // Twitch marks server-stitched ads with a DATERANGE of this class; logging
-    // it tells us whether a playlist is carrying an ad (vs. a slate/outage).
     if body.contains("stitched-ad") {
         tracing::debug!(playlist = %base_url.path(), "twitch stitched ad in playlist");
     }
 
     if low && body.contains("#EXT-X-STREAM-INF") {
-        // (index of STREAM-INF line, bandwidth)
         let mut variants: Vec<(usize, u64)> = Vec::new();
         for (i, l) in lines.iter().enumerate() {
             if l.starts_with("#EXT-X-STREAM-INF") && l.contains("RESOLUTION=") {
@@ -145,7 +118,6 @@ pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
             for (i, l) in lines.iter().enumerate() {
                 if l.starts_with("#EXT-X-STREAM-INF") && i != best {
                     keep[i] = false;
-                    // Drop the URI line that follows this variant.
                     if let Some(j) = (i + 1..lines.len()).find(|&j| !lines[j].trim().is_empty()) {
                         if !lines[j].starts_with('#') {
                             keep[j] = false;
@@ -195,7 +167,6 @@ pub fn rewrite_playlist(body: &str, base_url: &Url, low: bool) -> String {
     out
 }
 
-/// Reads a numeric attribute such as BANDWIDTH=1234 (not AVERAGE-BANDWIDTH).
 fn attr_u64(line: &str, name: &str) -> Option<u64> {
     let attrs = line.split_once(':')?.1;
     attrs.split(',').find_map(|kv| {
@@ -204,7 +175,6 @@ fn attr_u64(line: &str, name: &str) -> Option<u64> {
     })
 }
 
-/// Rewrites URI="..." attributes inside tag lines (EXT-X-MEDIA, EXT-X-MAP, EXT-X-KEY, ...).
 fn rewrite_uri_attrs(line: &str, base_url: &Url) -> String {
     const NEEDLE: &str = "URI=\"";
     let mut out = String::with_capacity(line.len() + 128);

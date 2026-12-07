@@ -1,13 +1,3 @@
-// Appearance choices, stored in the webview's localStorage (shared by the
-// dashboard and every channel window) and synced live between them.
-//
-// Theme: three dark palettes the user picks between; Pebble (light) takes over
-// automatically whenever Windows is in light mode, so there is no separate
-// light/dark switch in the app.
-//
-// Chat bubbles: tinted with the theme's accent (default) or with each
-// chatter's own name colour. The broadcaster's messages are always red.
-
 export type DarkTheme = 'midnight' | 'nebula' | 'slate';
 export type ChatTint = 'theme' | 'chatter';
 
@@ -29,14 +19,13 @@ function get(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
-    return null; // storage unavailable: use the defaults
+    return null;
   }
 }
 function put(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
-    /* not persisted this session */
   }
 }
 
@@ -54,7 +43,6 @@ class ThemeState {
 
   constructor() {
     this.apply();
-    // Another window changed something.
     window.addEventListener('storage', (e) => {
       if (e.key === THEME_KEY || e.key === TINT_KEY) {
         this.current = readTheme();

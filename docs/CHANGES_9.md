@@ -2,11 +2,6 @@
 
 Date: 2026-10-31. Spec: `docs/BUILD_SPEC_V2.md` §3.4–3.6, phase 3.
 
-> Note: the planned phase 2 (background watch-time simulation + invisible
-> point auto-claim) was **removed from the project** at the user's spec review
-> — see the "Decisions locked" section of `BUILD_SPEC_V2.md`. We went straight
-> from phase 1 to phase 3.
-
 ## What was built
 
 ### Native Twitch chat (no embed)

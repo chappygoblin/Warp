@@ -2,11 +2,6 @@
 
 Date: 2026-10-31. Spec: `docs/BUILD_SPEC_V2.md` §3.5/§3.7, phase 4.
 
-> Scope guard: this is the **manual** redemptions feature the project asks for
-> — the user sees a channel's rewards and clicks to spend points they already
-> have. The "auto-click the bonus so I never see it" idea stays removed (see
-> BUILD_SPEC_V2 "Decisions locked"); nothing here fires without a click.
-
 ## What was built
 
 ### Core — `providers/twitch/points.rs`
@@ -18,7 +13,6 @@ Date: 2026-10-31. Spec: `docs/BUILD_SPEC_V2.md` §3.5/§3.7, phase 4.
   via the `ChannelPointsContext` GQL persisted query + integrity header.
 - `redeem(channel_id, reward_id, cost, title, input)`: the redeem mutation.
   Called **only** from an explicit UI click.
-- No watch-time, no spade, no auto-claim — deliberately absent.
 
 ### Commands + wiring
 - `points_link_start` / `points_link_wait` / `points_unlink` / `points_status`,

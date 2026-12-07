@@ -1,7 +1,3 @@
-//! Google / YouTube OAuth 2.0 Authorization Code + PKCE over a localhost
-//! loopback (ported from the v1 Electron app). The desktop "client secret" is
-//! not confidential; PKCE is the real protection.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
@@ -15,8 +11,6 @@ use url::Url;
 
 const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
-/// force-ssl = read + write, so live detection, chat read AND chat send work
-/// (matches the user's existing v1 Google app).
 pub const SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
 
 const DONE_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Warp — YouTube</title>
@@ -33,7 +27,6 @@ fn b64url(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Full interactive sign-in. `open` launches the browser with the consent URL.
 pub async fn authorize(
     http: &reqwest::Client,
     client_id: &str,
@@ -79,7 +72,6 @@ pub async fn authorize(
     .await
     .map_err(|_| anyhow!("Google sign-in timed out (5 min)."))??;
 
-    // Exchange the code.
     let mut form = vec![
         ("client_id", client_id.trim().to_string()),
         ("code", code),
@@ -123,12 +115,11 @@ async fn handle(mut sock: TcpStream, state: &str) -> anyhow::Result<Option<Strin
         bail!("Google denied sign-in: {e}");
     }
     if q.get("state").map(String::as_str) != Some(state) {
-        return Ok(None); // stray request; keep waiting
+        return Ok(None);
     }
     Ok(q.get("code").cloned())
 }
 
-/// Exchange a refresh token for a fresh access token.
 pub async fn refresh(
     http: &reqwest::Client,
     client_id: &str,

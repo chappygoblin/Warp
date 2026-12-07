@@ -1,6 +1,3 @@
-//! System tray: show the dashboard or quit. Closing the main window hides it
-//! here (see `on_window_event` in lib.rs) so the app keeps running.
-
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -21,7 +18,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            // Left-click the tray icon to reveal the dashboard.
             if let TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, .. } = event {
                 reveal(tray.app_handle());
             }

@@ -1,6 +1,3 @@
-//! Normalised chat message shared by every provider's chat source (Twitch IRC,
-//! YouTube liveChat polling, Kick Pusher). The UI renders these directly.
-
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -19,11 +16,8 @@ pub struct ChatMessage {
     pub color: Option<String>,
     pub badges: Vec<String>,
     pub fragments: Vec<Fragment>,
-    /// System line (notice, connection state) rather than a user message.
     pub system: bool,
     pub ts: i64,
-    /// Twitch-only: set when this message is a reply to an earlier one
-    /// (IRCv3 `reply-parent-*` tags). `None` for everything else.
     pub reply_parent_msg_id: Option<String>,
     pub reply_parent_user_login: Option<String>,
     pub reply_parent_display_name: Option<String>,
@@ -48,8 +42,6 @@ impl ChatMessage {
         }
     }
 
-    /// A plain user message with a single text fragment (used by pollers that
-    /// don't parse rich emotes).
     pub fn text(id: String, display_name: String, color: Option<String>, badges: Vec<String>, body: String) -> Self {
         Self {
             id,

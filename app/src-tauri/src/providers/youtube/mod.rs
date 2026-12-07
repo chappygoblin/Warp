@@ -1,6 +1,3 @@
-//! YouTube provider: Google OAuth, subscriptions, quota-free `/live` detection
-//! (ported from v1), native HLS playback from `hlsManifestUrl`, and liveChat.
-
 pub mod auth;
 pub mod chat;
 
@@ -25,7 +22,6 @@ const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 struct GoogleAuth {
     access_token: String,
     refresh_token: Option<String>,
-    /// Unix ms.
     expires_at: i64,
     channel_id: Option<String>,
     channel_title: Option<String>,
@@ -117,7 +113,6 @@ impl YouTube {
         secrets::delete(SECRET_KEY);
     }
 
-    /// A valid access token, refreshed if within 60s of expiry.
     async fn token(&self) -> anyhow::Result<String> {
         let cur = self.auth.read().await.clone().ok_or_else(|| anyhow!("not signed in to YouTube"))?;
         if cur.expires_at - crate::poller::now_ms() > 60_000 {
@@ -194,8 +189,6 @@ impl YouTube {
         Ok(items)
     }
 
-    /// Fetch one channel's `/live` page and parse live status + videoId + title.
-    /// No API quota.
     async fn check_live(&self, sub: &Sub, prev: &LiveEntry) -> anyhow::Result<LiveEntry> {
         let url = format!("https://www.youtube.com/channel/{}/live?hl=en", sub.channel_id);
         let mut req = self.http.get(&url).header("User-Agent", BROWSER_UA).header("Accept-Language", "en-US,en;q=0.9");
@@ -212,13 +205,11 @@ impl YouTube {
         Ok(LiveEntry { video_id, title, etag, live })
     }
 
-    /// The current live videoId for a channel (for playback / chat).
     async fn video_id(&self, channel_id: &str) -> Option<String> {
         self.live.lock().await.get(channel_id).and_then(|e| e.video_id.clone())
     }
 }
 
-/// Parse a `/live` page: (is_live, video_id, title). Mirrors v1's heuristic.
 fn parse_live_html(html: &str) -> (bool, Option<String>, Option<String>) {
     if html.len() < 500 {
         return (false, None, None);
@@ -239,7 +230,6 @@ fn parse_live_html(html: &str) -> (bool, Option<String>, Option<String>) {
     (live, video_id, title)
 }
 
-/// Extract the HLS master playlist url from a watch/live page.
 fn extract_hls(html: &str) -> Option<String> {
     capture(html, "\"hlsManifestUrl\":\"", '"').map(|u| u.replace("\\/", "/").replace("\\u0026", "&"))
 }
@@ -288,7 +278,6 @@ impl Provider for YouTube {
         let targets: Vec<Sub> = subs.into_iter().filter(|s| !exclude.contains(&s.channel_id)).collect();
 
         let prev = self.live.lock().await.clone();
-        // Bounded-concurrency sweep of the quota-free /live pages.
         let results: Vec<(String, String, LiveEntry)> = futures_util::stream::iter(targets)
             .map(|sub| {
                 let prev_entry = prev.get(&sub.channel_id).cloned().unwrap_or_default();
@@ -331,7 +320,6 @@ impl Provider for YouTube {
     }
 
     async fn resolve_playback(&self, channel: &str) -> anyhow::Result<String> {
-        // `channel` is the YouTube channelId; fetch the live page for its HLS.
         let url = format!("https://www.youtube.com/channel/{channel}/live?hl=en");
         let html = self
             .http

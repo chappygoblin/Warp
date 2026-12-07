@@ -34,8 +34,6 @@
   <div class="video">
     <Player provider={stream.provider} channel={stream.login} quality="low" {muted} active={visible} poster={stream.thumbnail} bind:status />
 
-    <!-- Keyboard + mouse target for the whole picture. Enter/Space selects for the
-         chat drawer; the expand button below opens the channel window. -->
     <button
       class="hit"
       aria-label={`Show ${stream.displayName} chat`}
@@ -82,7 +80,6 @@
     </div>
   </div>
 
-  <!-- Mouse convenience; keyboard users get the same action from the picture button. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="info" onclick={selectForDrawer}>
     {#if stream.avatar}<img class="avatar" src={stream.avatar} alt="" />{:else}<span class="avatar ph">{stream.displayName.slice(0, 1).toUpperCase()}</span>{/if}
@@ -110,12 +107,10 @@
   .tile:hover {
     transform: translateY(-2px);
   }
-  /* The signature: the tile you can hear glows in the sound colour. */
   .tile.audible {
     border-color: var(--signal);
     box-shadow: 0 0 0 1px var(--signal), 0 18px 50px -18px var(--signal);
   }
-  /* Selection is neutral ink; colour stays reserved for sound. */
   .tile.selected {
     outline: 2px solid var(--text);
     outline-offset: 3px;
@@ -190,7 +185,6 @@
     opacity: 0;
     transition: opacity 0.15s, background 0.15s;
   }
-  /* Secondary controls appear on hover/focus; the speaker always shows. */
   .tile:hover .round,
   .tile:focus-within .round,
   .round.speaker,

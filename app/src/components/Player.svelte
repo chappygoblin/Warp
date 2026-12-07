@@ -30,11 +30,6 @@
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let started = '';
 
-  // How far behind live to play. Twitch's own player runs about 2 s behind.
-  //  - Low latency on: channel windows aim for ~2 s and speed up very slightly
-  //    (up to 5%, inaudible) when they drift back; tiles keep ~4 s so a wall of
-  //    them stays smooth.
-  //  - Low latency off: three segments of cushion (~6 s), no catch-up.
   function latencyConfig(lowLatency: boolean): Partial<Hls['config']> {
     if (!lowLatency) return { liveSyncDurationCount: 3, maxLiveSyncPlaybackRate: 1 };
     return quality === 'source'
@@ -95,7 +90,6 @@
     hls = null;
   }
 
-  // React to active, channel/quality and the Low latency setting.
   $effect(() => {
     const token = `${channel}:${quality}:${prefs.lowLatency}:${store.playbackEpoch}`;
     if (active) {
@@ -149,7 +143,7 @@
     left: 10px;
     bottom: 10px;
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.72); /* the video area is black in every theme */
+    color: rgba(255, 255, 255, 0.72);
     z-index: 3;
   }
   .state.err {

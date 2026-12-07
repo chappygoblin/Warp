@@ -1,11 +1,3 @@
-//! Twitch OAuth implicit grant via a localhost loopback (ported from v1).
-//!
-//! 1. Listen on 127.0.0.1:47822.
-//! 2. Open the authorize URL in the user's default browser.
-//! 3. Twitch redirects to http://localhost:47822/twitch/callback#access_token=...
-//!    The fragment never reaches a server, so /twitch/callback serves a tiny page
-//!    whose script forwards location.hash to /twitch/deliver?<params>.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
@@ -18,7 +10,6 @@ use url::Url;
 pub const REDIRECT_PORT: u16 = 47822;
 pub const REDIRECT_URI: &str = "http://localhost:47822/twitch/callback";
 
-/// Requested up front so later phases (native chat) don't force a re-login.
 pub const SCOPES: &[&str] = &["user:read:follows", "chat:read", "chat:edit", "user:read:chat", "user:write:chat"];
 
 const CALLBACK_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Warp — Twitch sign-in</title>
@@ -48,8 +39,12 @@ pub fn authorize_url(client_id: &str, state: &str) -> String {
     u.into()
 }
 
-/// Runs the whole flow. `open` launches the browser with the authorize URL.
-pub async fn implicit_grant(client_id: &str, open: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<Grant> {
+pub struct Pending {
+    listener: TcpListener,
+    state: String,
+}
+
+pub async fn begin(client_id: &str) -> anyhow::Result<(Pending, String)> {
     if client_id.trim().is_empty() {
         bail!("Twitch Client ID is not set (Settings).");
     }
@@ -58,21 +53,25 @@ pub async fn implicit_grant(client_id: &str, open: impl FnOnce(&str) -> anyhow::
         .with_context(|| format!("port {REDIRECT_PORT} is busy — close any other copy of Warp (or the old MultiStream) and retry"))?;
 
     let state: String = rand::thread_rng().sample_iter(&Alphanumeric).take(24).map(char::from).collect();
-    open(&authorize_url(client_id.trim(), &state))?;
-
-    tokio::time::timeout(Duration::from_secs(300), async {
-        loop {
-            let (sock, _) = listener.accept().await?;
-            if let Some(result) = handle_conn(sock, &state).await? {
-                return result;
-            }
-        }
-    })
-    .await
-    .map_err(|_| anyhow!("Twitch sign-in timed out (5 min)."))?
+    let url = authorize_url(client_id.trim(), &state);
+    Ok((Pending { listener, state }, url))
 }
 
-/// Returns Some(result) once the token (or an error) has been delivered.
+impl Pending {
+    pub async fn wait(self) -> anyhow::Result<Grant> {
+        tokio::time::timeout(Duration::from_secs(300), async {
+            loop {
+                let (sock, _) = self.listener.accept().await?;
+                if let Some(result) = handle_conn(sock, &self.state).await? {
+                    return result;
+                }
+            }
+        })
+        .await
+        .map_err(|_| anyhow!("Twitch sign-in timed out (5 min)."))?
+    }
+}
+
 async fn handle_conn(mut sock: TcpStream, state: &str) -> anyhow::Result<Option<anyhow::Result<Grant>>> {
     let mut buf = vec![0u8; 8192];
     let n = match tokio::time::timeout(Duration::from_secs(5), sock.read(&mut buf)).await {

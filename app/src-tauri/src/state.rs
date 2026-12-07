@@ -13,22 +13,18 @@ use crate::chat::ChatHub;
 use crate::summary::History;
 use crate::settings::Settings;
 
-/// Last known result of polling one provider.
 #[derive(Debug, Clone, Default)]
 pub struct PollResult {
     pub live: Vec<LiveStream>,
     pub error: Option<String>,
-    /// Unix ms of the last successful poll.
     pub last_ok: Option<i64>,
 }
 
-/// What the UI sees for one provider (= one dashboard section).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
     pub id: ProviderId,
     pub name: &'static str,
-    /// false = provider not built yet (shows a "coming in phase N" section).
     pub available: bool,
     pub account: Option<Account>,
     pub live: Vec<LiveStream>,
@@ -49,19 +45,12 @@ pub struct AppState {
     pub twitch: Arc<Twitch>,
     pub youtube: Arc<YouTube>,
     pub kick: Arc<Kick>,
-    /// Dashboard section order = this order.
     pub providers: Vec<Arc<dyn Provider>>,
     pub results: RwLock<HashMap<ProviderId, PollResult>>,
-    /// Wakes the poller early (force refresh, login, settings change).
     pub poke: Notify,
-    /// Native chat connections, shared by the drawer and channel windows.
     pub chat: ChatHub,
-    /// Open channel windows as (window label, channel key it shows now);
-    /// last = most recently focused (audio). The key changes on quick switch.
     pub channel_windows: Mutex<Vec<(String, String)>>,
-    /// Per-channel live history for the summary panel.
     pub summary: Mutex<HashMap<String, History>>,
-    /// Optional 7TV emote sets for Twitch chat (only used when enabled).
     pub seventv: Arc<crate::seventv::SevenTv>,
 }
 
@@ -84,8 +73,7 @@ impl AppState {
         let twitch = Arc::new(Twitch::new(http.clone(), settings.clone()));
         let youtube = Arc::new(YouTube::new(http.clone(), settings.clone()));
         let kick = Arc::new(Kick::new(http.clone(), settings.clone()));
-        let providers: Vec<Arc<dyn Provider>> =
-            vec![twitch.clone(), youtube.clone(), kick.clone()];
+        let providers: Vec<Arc<dyn Provider>> = vec![twitch.clone()];
 
         let seventv_http = http.clone();
         Ok(Self {
@@ -119,7 +107,6 @@ impl AppState {
                 id: p.id(),
                 name: p.name(),
                 available: p.available(),
-                // Never show stale live tiles for a provider we're signed out of.
                 live: if account.is_some() { r.live } else { Vec::new() },
                 account,
                 error: r.error,
@@ -134,9 +121,6 @@ impl AppState {
     }
 }
 
-/// One-time move from the pre-rename app (identifier com.chappy.multistream):
-/// if Warp has no settings yet but MultiStream's folder sits next to Warp's,
-/// copy its settings.json across. The old folder is left as it was.
 fn migrate_from_multistream(config_dir: &std::path::Path, settings_path: &std::path::Path) {
     if settings_path.exists() {
         return;

@@ -1,8 +1,18 @@
 # .github/workflows/release.yml
 #
-# Builds, signs and drafts a GitHub Release whenever a version tag (v*) is pushed.
-# Publish the draft by hand after testing it; installed copies of the app only
-# see *published* releases (GitHub's releases/latest skips drafts and pre-releases).
+# Builds and signs a GitHub Release. Two channels:
+#   - push a version tag (v*)          -> draft *stable* release; publish it by
+#                                         hand after testing. Installed copies
+#                                         only see published releases
+#                                         (releases/latest skips drafts and
+#                                         pre-releases).
+#   - run this workflow by hand        -> *dev* build, published as a prerelease
+#                                         tagged "dev" (a rolling channel).
+#                                         Settings -> Dev versions opts in;
+#                                         the updater reads
+#                                         releases/download/dev/latest.json.
+# Bump the version before dispatching a dev build: the updater only installs a
+# higher semver version than the running one.
 #
 # Repo layout this assumes: the Tauri app lives in app/ (npm, package-lock.json),
 # Rust crate in app/src-tauri/. The root package.json is the retired Electron app
@@ -24,7 +34,7 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch: {}
+  workflow_dispatch: {}   # publishes a dev-channel build
 
 permissions:
   contents: write   # create the release and upload assets
@@ -58,6 +68,24 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Resolve release channel
+        id: rel
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            "tag=dev"                          >> $env:GITHUB_OUTPUT
+            "name=Warp dev build"              >> $env:GITHUB_OUTPUT
+            "body=Rolling dev-channel build of Warp. Opt in under Settings -> Dev versions." >> $env:GITHUB_OUTPUT
+            "draft=false"                      >> $env:GITHUB_OUTPUT
+            "prerelease=true"                  >> $env:GITHUB_OUTPUT
+          } else {
+            "tag=${{ github.ref_name }}"       >> $env:GITHUB_OUTPUT
+            "name=Warp ${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
+            "body=Download the -setup.exe below to install. Installed copies update themselves." >> $env:GITHUB_OUTPUT
+            "draft=true"                       >> $env:GITHUB_OUTPUT
+            "prerelease=false"                 >> $env:GITHUB_OUTPUT
+          }
+
       - name: Check tag matches app version
         if: github.event_name == 'push'
         shell: pwsh
@@ -81,9 +109,9 @@ jobs:
           # Adds createUpdaterArtifacts only for CI, so local `npm run app:build`
           # works without the private signing key.
           args: --config src-tauri/tauri.release.conf.json
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Warp ${{ github.ref_name }}'
-          releaseBody: 'Download the -setup.exe below to install. Installed copies update themselves.'
-          releaseDraft: true
-          prerelease: false
+          tagName: ${{ steps.rel.outputs.tag }}
+          releaseName: ${{ steps.rel.outputs.name }}
+          releaseBody: ${{ steps.rel.outputs.body }}
+          releaseDraft: ${{ steps.rel.outputs.draft == 'true' }}
+          prerelease: ${{ steps.rel.outputs.prerelease == 'true' }}
           includeUpdaterJson: true   # uploads latest.json for the in-app updater

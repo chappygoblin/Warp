@@ -1,11 +1,7 @@
 <script lang="ts">
-  // Official service marks from simple-icons (each logo is the trademark of its
-  // owner; use unaltered, in the brand colour). Shown on a dark rounded tile so
-  // every mark keeps its contrast in light and dark mode.
   import { siKick, siTwitch, siYoutube } from 'simple-icons';
   import type { ProviderId } from '../lib/types';
 
-  // `labelled`: announce the service name. Leave it off next to visible text.
   let { provider, size = 28, labelled = false }: { provider: ProviderId; size?: number; labelled?: boolean } = $props();
 
   const ICONS: Record<string, { title: string; hex: string; path: string }> = {

@@ -77,7 +77,6 @@
     cursor: pointer;
     border-radius: 14px;
   }
-  /* all: unset above also strips the global focus ring, so restore it here. */
   .head:focus-visible,
   .link:focus-visible {
     outline: 2px solid var(--accent);

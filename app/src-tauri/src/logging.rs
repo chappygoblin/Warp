@@ -8,8 +8,6 @@ use tracing_subscriber::EnvFilter;
 
 static GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
-/// Daily-rotating log in the app log dir (keeps 7 files).
-/// Windows: %LOCALAPPDATA%\com.chappy.warp\logs\
 pub fn init(app: &AppHandle) -> anyhow::Result<()> {
     let dir = app.path().app_log_dir().context("no log dir")?;
     std::fs::create_dir_all(&dir)?;

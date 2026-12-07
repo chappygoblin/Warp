@@ -16,16 +16,11 @@
     try {
       data = await api.streamSummary(channel.provider, channel.login);
     } catch {
-      /* offline is fine */
     }
   }
 
-  // Chat pulse (messages/min + top emotes) is tallied by Chat.svelte, which
-  // stays connected across tab switches, and published to the shared store —
-  // this component only reads it, so it isn't lost each time Info reopens.
   const pulse = $derived(store.chatPulse[key] ?? { perMin: 0, top: [] as { name: string; n: number }[] });
 
-  // Viewer history as rounded bars (up to 12), the latest lit in the sound colour.
   const bars = $derived.by(() => {
     const s = data?.viewerSamples ?? [];
     if (s.length < 2) return null;
@@ -36,9 +31,6 @@
     return { heights: pick.map((v) => Math.max(8, Math.round((v / max) * 100))), min, max };
   });
 
-  // Streamer calendar — the same GitHub-style grid as the user-card window
-  // (opened by clicking a name in chat): hover/click a day for its detail.
-  // Schedule/past-broadcast data only comes from Twitch.
   const CAL_PAST_WEEKS = 8;
   const CAL_FUTURE_WEEKS = 2;
   let card = $state<UserCard | null>(null);
@@ -225,6 +217,11 @@
               <div class="muted">Hover a day to see its streams.</div>
             {/if}
           </div>
+
+          <div class="cal-bonus">
+            <span class="muted">Bonus chests claimed this session</span>
+            <b class="cal-bonus-n">{store.bonusClaims}</b>
+          </div>
         </div>
       </div>
     {/if}
@@ -277,7 +274,6 @@
     flex-direction: column;
     gap: 10px;
   }
-  /* Content cards inside the glass. */
   .card,
   .stat {
     border-radius: 20px;
@@ -466,6 +462,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .cal-bonus {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .cal-bonus-n {
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
   }
   .emotes {
     display: flex;

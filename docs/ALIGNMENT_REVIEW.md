@@ -1,14 +1,14 @@
 # Alignment Review — current MultiStream vs. the project description
 
 Date: 2026-10-31. Compares the as-built Electron app (commit `d58268d` plus
-uncommitted CHANGES_5–7 work) against the project description. The rewritten
+the last uncommitted work) against the project description. The rewritten
 target spec is in `docs/BUILD_SPEC_V2.md`.
 
 ## Verdict
 
 About half the *behaviour* the description asks for already exists: live
-detection, mute and mute-all, a focus mode with mute snapshot and restore,
-auto-claiming bonus points. The *foundation* does not match, though:
+detection, mute and mute-all, a focus mode with mute snapshot and restore.
+The *foundation* does not match, though:
 
 1. **The description asks for Rust.** The app is Electron plus vanilla JS.
 2. **The description says "nothing from Twitch, no iframes."** Every tile is a
@@ -39,8 +39,7 @@ decisions for you.
 | 11 | Channel window = big video left, chat right | Zoomed tile + embed chat column | Native chat |
 | 12 | No iframes / nothing from Twitch; feels like its own app | All playback and chat are site embeds | Native HLS playback + native chat — major |
 | 13 | Redemptions **not** in chat; own panel, popout or drag into drawer | Not implemented | New feature |
-| 14 | Bonus points auto-claimed, invisible, never seen | Works via a hidden `twitch.tv` page clicking a DOM button (fragile selectors); `+N` badge shown on tiles | Move to the backend, using the API instead of DOM clicks; hide the badge (optional stat in Settings only) |
-| — | *(not in description)* YouTube Videos tab: VOD feed, comments, Like, Unsubscribe | Built (CHANGES_6/7, untested, uncommitted) | **Drop or keep?** |
+| — | *(not in description)* YouTube Videos tab: VOD feed, comments, Like, Unsubscribe | Built (untested at the time) | **Drop or keep?** |
 | — | *(not in description)* Streaming Services tab: Netflix/Disney+ via Widevine | Phase 1 placeholder; Phase 3 planned castlabs build | **Drop or keep?** |
 
 ## What carries over into the rewrite
@@ -53,27 +52,21 @@ These pieces are reusable as *logic*, ported to Rust or the new UI:
   also yields `hlsManifestUrl`, which the native player needs anyway.
 - Poller backoff and in-flight coalescing (`src/main/poller.js`)
 - Mute snapshot/restore semantics (`src/renderer/zoom.js`)
-- `docs/SETUP.md` credential instructions (Twitch app, Google desktop client)
+- Credential instructions (Twitch app, Google desktop client)
 
 ## Housekeeping found during review
 
-- **CHANGES_5–7 are uncommitted** (15 modified files plus `ytfeed.js`,
-  `src/main/media/`, `CLAUDE.md` and three docs are untracked). Commit them before
-  any rewrite so nothing is lost, even if those features are dropped.
-- Review Pass 3 minor issues (miner crash recovery, stale `+N`, etc.) become
-  moot if points move to the backend.
 - `multistream.json` stores tokens in plaintext. The rewrite moves them to
   Windows Credential Manager.
 
 ## Platform realities you should know about
 
-- **Watch-time simulation, bonus auto-claim and redeeming rewards as a viewer
-  have no official Twitch API.** Every tool that does this, the current app
-  included, uses Twitch's internal web GraphQL and realtime endpoints. That
-  needs a token issued to Twitch's own client, not your developer app. It's
-  against Twitch ToS (the same grey area the current app already accepts), and
-  it breaks when Twitch changes internals. Legacy PubSub, which older miners
-  used, was shut down in 2025.
+- **Redeeming rewards as a viewer has no official Twitch API.** Every tool that
+  does this, the current app included, uses Twitch's internal web GraphQL and
+  realtime endpoints. That needs a token issued to Twitch's own client, not your
+  developer app. It's against Twitch ToS (the same grey area the current app
+  already accepts), and it breaks when Twitch changes internals. Legacy PubSub,
+  which older tools used, was shut down in 2025.
 - **Twitch chat** has an official route (IRC-over-WebSocket or EventSub + Send
   Chat Message), so native chat is fully supported.
 - **YouTube chat** costs API quota: `liveChatMessages.streamList` / `.list` = 5

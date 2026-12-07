@@ -1,8 +1,3 @@
-//! Chat hub: keeps one IRC-on-WebSocket connection per open channel and streams
-//! parsed messages to the UI as `chat:<key>` events (key = "twitch:login").
-//! Both the dashboard drawer and a channel window can want the same chat, so
-//! connections are reference-counted and shared.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -40,7 +35,6 @@ fn split_key(key: &str) -> Option<(ProviderId, &str)> {
 }
 
 impl ChatHub {
-    /// Add a viewer for `key`'s chat, opening the connection if needed.
     pub async fn open(&self, app: &AppHandle, key: String) -> anyhow::Result<()> {
         let (provider, channel) = split_key(&key).ok_or_else(|| anyhow!("bad channel key"))?;
         let ev = format!("chat:{key}");
@@ -72,7 +66,6 @@ impl ChatHub {
         Ok(())
     }
 
-    /// Remove a viewer; tears the connection down when the last one leaves.
     pub async fn close(&self, key: &str) {
         let mut conns = self.conns.lock().await;
         if let Some(c) = conns.get_mut(key) {
@@ -89,9 +82,6 @@ impl ChatHub {
         let conns = self.conns.lock().await;
         let c = conns.get(key).ok_or_else(|| anyhow!("not connected to {key}"))?;
         let clean = text.replace(['\r', '\n'], " ");
-        // Twitch wants a raw IRC line (optionally tagged as a reply via the
-        // IRCv3 client tag, which must sit before the `@`-less command);
-        // YouTube's loop takes the plain text.
         let payload = match split_key(key) {
             Some((ProviderId::Twitch, ch)) => match reply_to {
                 Some(parent_id) => format!("@reply-parent-msg-id={parent_id} PRIVMSG #{} :{}\r\n", ch.to_lowercase(), clean),
@@ -103,7 +93,6 @@ impl ChatHub {
     }
 }
 
-/// Reconnecting IRC loop for one channel. Lives until its task is aborted.
 async fn run_connection(
     app: AppHandle,
     event: String,
@@ -117,7 +106,7 @@ async fn run_connection(
     let mut backoff = 1u64;
     loop {
         match connect_once(&app, &event, &channel, &identity, &mut rx, &emit).await {
-            Ok(()) => return, // outgoing channel closed -> hub dropped it
+            Ok(()) => return,
             Err(e) => {
                 tracing::debug!(%channel, "chat disconnected: {e:#}");
                 emit(ChatMessage::system("Reconnecting to chat…"));
@@ -151,8 +140,6 @@ async fn connect_once(
     }
     ws.send(WsMessage::text(format!("JOIN #{channel}"))).await?;
 
-    // Optional 7TV emotes (Settings → Twitch). Checked per message so the
-    // toggle takes effect immediately, without reconnecting.
     let st = app.state::<AppState>();
     let seventv = st.seventv.clone();
     let mut room_id: Option<String> = None;
@@ -163,15 +150,13 @@ async fn connect_once(
             out = rx.recv() => {
                 match out {
                     Some(line) => ws.send(WsMessage::text(line)).await?,
-                    None => { let _ = ws.close(None).await; return Ok(()); } // hub dropped us
+                    None => { let _ = ws.close(None).await; return Ok(()); }
                 }
             }
             msg = ws.next() => {
                 let msg = msg.ok_or_else(|| anyhow!("socket closed"))??;
                 match msg {
                     WsMessage::Text(txt) => {
-                        // Chatters for @mention autocomplete, sent once per frame
-                        // as `chatters:<key>` (JOINs arrive batched).
                         let mut members: Vec<String> = Vec::new();
                         for raw in txt.lines() {
                             match parse_line(raw) {

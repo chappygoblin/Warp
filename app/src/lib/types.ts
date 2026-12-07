@@ -1,5 +1,3 @@
-// Mirrors the Rust types in src-tauri/src/{providers/mod.rs,state.rs}.
-
 export type ProviderId = 'twitch' | 'youtube' | 'kick';
 
 export interface Account {
@@ -44,12 +42,12 @@ export interface SettingsView {
   googleClientSecret: string;
   kickChannels: string[];
   seventvEmotes: boolean;
+  devUpdates: boolean;
+  autoClaimBonus: boolean;
 }
 
-/** Frontend-owned prefs persisted by the core (settings.json -> ui). */
 export interface UiPrefs {
   collapsed: Partial<Record<ProviderId, boolean>>;
-  /** Tile keys ("provider:login") the user has unmuted. Everything else is muted. */
   unmuted: string[];
 }
 
@@ -66,14 +64,12 @@ export interface ChatMessage {
   fragments: ChatFragment[];
   system: boolean;
   ts: number;
-  /** Twitch-only: present when this message replies to an earlier one. */
   replyParentMsgId?: string | null;
   replyParentUserLogin?: string | null;
   replyParentDisplayName?: string | null;
   replyParentMsgBody?: string | null;
 }
 
-/** A channel the drawer or a channel window is pointed at. */
 export interface ChannelRef {
   provider: ProviderId;
   login: string;
@@ -117,10 +113,8 @@ export interface StreamSummary {
   firstSeen: number;
 }
 
-/** Phase in which each not-yet-built provider arrives (spec §6). */
 export const COMING_IN: Record<ProviderId, number | null> = { twitch: null, youtube: 5, kick: 6 };
 
-/** Twitch user card (click a name in chat). Times are RFC 3339. */
 export interface UserSlot {
   start: string;
   secs: number;
@@ -142,10 +136,8 @@ export interface UserCard {
   vacation: [string, string] | null;
 }
 
-/** Auto-update state from the Rust updater (see src-tauri/src/updater.rs). */
 export interface UpdateStatus {
   current: string;
-  /** Downloaded version waiting for "Restart to update", or null. */
   ready: string | null;
   notes: string | null;
 }

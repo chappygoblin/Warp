@@ -1,8 +1,4 @@
 <script lang="ts">
-  // Shown only when Twitch actually ended the linked viewer session (the app
-  // renews it in the background, so this should be rare). Reconnecting is one
-  // click: Warp opens twitch.tv/activate with the code filled in, you press
-  // Activate, and everything picks up on its own.
   import { api } from '../lib/api';
   import { store } from '../lib/store.svelte';
 

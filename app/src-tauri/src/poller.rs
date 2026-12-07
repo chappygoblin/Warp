@@ -1,7 +1,3 @@
-//! Background live-detection loop. One sweep polls every connected provider,
-//! then pushes a `live:update` snapshot to all windows. Failing providers keep
-//! their last known live list (marked with `error`) and back off exponentially.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -16,8 +12,6 @@ pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut failures: HashMap<ProviderId, u32> = HashMap::new();
         let mut next_try: HashMap<ProviderId, Instant> = HashMap::new();
-        // Keys already seen live, so we notify only on the live edge. Seeded on
-        // the first successful poll so a just-started app doesn't alert on all.
         let mut seen_live: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut primed = false;
         loop {
@@ -61,7 +55,6 @@ pub fn spawn(app: AppHandle) {
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
                 _ = st.poke.notified() => {
-                    // A manual refresh should retry failing providers immediately.
                     next_try.clear();
                 }
             }
@@ -69,9 +62,6 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-/// Fire a desktop notification when a favorited channel newly goes live.
-/// `seen` holds keys already known live; scoped per provider so a restream
-/// re-alerts but other providers' state is untouched.
 async fn notify_new_live(
     app: &AppHandle,
     st: &AppState,
@@ -93,7 +83,6 @@ async fn notify_new_live(
             let _ = app.notification().builder().title(format!("{} is live", s.display_name)).body(body).show();
         }
     }
-    // Drop this provider's keys that are no longer live (keep other providers').
     seen.retain(|k| !k.starts_with(&prefix) || current.contains(k));
 }
 

@@ -4,26 +4,14 @@
   import { getChatSession } from '../lib/chatSessions.svelte';
   import type { ChannelRef, ChatMessage } from '../lib/types';
 
-  // `canSend` is false until the user has connected Twitch (anonymous read-only).
-  // `active` is false while the side panel shows another tab: chat keeps
-  // running (and its history) but is hidden.
   let { channel, canSend = false, active = true }: { channel: ChannelRef; canSend?: boolean; active?: boolean } = $props();
 
   const key = $derived(`${channel.provider}:${channel.login}`);
   const serviceName = $derived(channel.provider === 'youtube' ? 'YouTube' : channel.provider === 'kick' ? 'Kick' : 'Twitch');
-  // Individually memoized so a new-but-equal `channel` object (e.g. from
-  // re-clicking the already-selected tile) can't look like a channel change
-  // below — only an actual change to one of these values should.
   const chanProvider = $derived(channel.provider);
   const chanLogin = $derived(channel.login);
   const chanDisplayName = $derived(channel.displayName);
 
-  // The session (messages, chat-pulse tally, @mention chatters, …) is shared
-  // and keyed by channel: it's created once and then kept for the rest of the
-  // app session, so switching away and back — or closing and reopening the
-  // side panel — never dumps history or resets the metadata. It just keeps
-  // recalculating on its own schedule in the background regardless of which
-  // channel is currently in view.
   const session = $derived(getChatSession(key, { provider: chanProvider, login: chanLogin, displayName: chanDisplayName }));
   const messages = $derived(session.messages);
   const me = $derived(session.me);
@@ -32,12 +20,8 @@
   let atBottom = $state(true);
   let scroller: HTMLElement;
 
-  // ---------- "Reply" (Twitch only), Twitch-style hover button on the message ----------
   let replyingTo = $state<ChatMessage | null>(null);
 
-  // Replies need a real Twitch message id; our own not-yet-echoed lines only
-  // have a locally-made placeholder id (Twitch never echoes your own
-  // messages back), so there's nothing valid to reply-parent to yet.
   const canReplyTo = (m: ChatMessage) => channel.provider === 'twitch' && !m.id.startsWith('local-');
 
   function startReply(m: ChatMessage) {
@@ -52,13 +36,11 @@
 
   const plainText = (m: ChatMessage) => m.fragments.map((f) => f.text).join('');
 
-  // ---------- @mention autocomplete ----------
   type Hit = { login: string; displayName: string };
   let mention = $state<{ start: number; end: number; items: Hit[]; index: number } | null>(null);
   let inputEl: HTMLInputElement;
   const MAX_HITS = 8;
 
-  /** Recompute suggestions for the @word ending at the caret. */
   function updateMention() {
     const el = inputEl;
     if (!el || el.selectionStart !== el.selectionEnd) return (mention = null);
@@ -79,11 +61,10 @@
     mention = { start, end: caret, items: items.slice(0, MAX_HITS), index: keep >= 0 && keep < MAX_HITS ? keep : 0 };
   }
 
-  // After a Tab pick, more Tabs swap in the next match (Shift+Tab goes back).
   let cycle: { start: number; items: Hit[]; index: number } | null = null;
 
   async function place(start: number, end: number, login: string) {
-    const after = draft.slice(end).replace(/^\w*/, '').replace(/^ /, ''); // finish a half-typed word
+    const after = draft.slice(end).replace(/^\w*/, '').replace(/^ /, '');
     const insert = `@${login} `;
     draft = draft.slice(0, start) + insert + after;
     const pos = start + insert.length;
@@ -102,7 +83,6 @@
     await place(start, end, hit.login);
   }
 
-  /** Tab again right after a Tab pick: replace the inserted name with the next one. */
   function stepCycle(dir: 1 | -1): boolean {
     if (!cycle || !inputEl) return false;
     const cur = `@${cycle.items[cycle.index].login} `;
@@ -140,7 +120,7 @@
       e.preventDefault();
       pickMention(mention.index, true);
     } else if (e.key === 'Enter') {
-      e.preventDefault(); // Enter picks the name instead of sending
+      e.preventDefault();
       pickMention(mention.index);
     } else if (e.key === 'Escape') {
       e.preventDefault();
@@ -148,7 +128,6 @@
     }
   }
 
-  // Badges carry a letter so the role never rests on colour alone.
   const GLYPHS: Record<string, string> = { broadcaster: 'B', moderator: 'M', vip: 'V', subscriber: 'S', founder: 'F', partner: 'P', staff: 'T' };
   function badgeGlyph(b: string): string {
     return GLYPHS[b] ?? (b[0] ?? '?').toUpperCase();
@@ -176,25 +155,15 @@
     try {
       await session.send(text, reply ?? undefined);
     } catch {
-      // Take the message back out and say why, so it's clear it wasn't sent
-      // (session.send already did both); just restore the draft and the
-      // reply target to retry.
       draft = draft || text;
       replyingTo = reply;
     }
   }
 
-  // Connect once per channel; a session already running for this key (e.g.
-  // revisiting it, or another window open on it) is a no-op.
   $effect(() => {
     session.ensureConnected();
   });
 
-  // Jump to the bottom of a freshly shown channel's (possibly cached)
-  // history, and auto-scroll on new messages if already at the bottom.
-  // Tracked by the newest message's id rather than messages.length: the
-  // session caps history at MAX_MESSAGES by slicing the array, so once a
-  // busy chat hits that cap the length stops changing on every new message.
   let lastKey = '';
   let lastId: string | null = null;
   $effect(() => {
@@ -216,15 +185,13 @@
 
   onMount(() => scrollDown());
 
-  // Coming back to the Chat tab: catch up to the newest message if you were
-  // at the bottom when you left (scrolling can't happen while hidden).
   let leftAtBottom = true;
   $effect(() => {
     if (!active) {
       leftAtBottom = atBottom;
       mention = null;
     } else if (leftAtBottom) {
-      atBottom = true; // a hidden scroller can report a stale position
+      atBottom = true;
       scrollDown();
     }
   });
@@ -334,7 +301,6 @@
     height: 100%;
     min-height: 0;
   }
-  /* Content layer inside the glass: a solid card, so text never sits on blur. */
   .log {
     flex: 1;
     min-height: 0;
@@ -348,10 +314,6 @@
     font-size: 14px;
     line-height: 1.45;
   }
-  /* Every message sits in a soft bubble. By default it takes the theme's accent;
-     Settings > Appearance can switch it to each chatter's name colour
-     (html[data-chat-tint='chatter'], see lib/theme.svelte.ts). Yours are a step
-     stronger with a faint outline; the broadcaster's are always red. */
   .line {
     position: relative;
     margin: 0 -8px;
@@ -393,7 +355,6 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  /* Chat colours are picked by viewers for dark backgrounds; deepen them on Pebble. */
   @media (prefers-color-scheme: light) {
     .who {
       color: color-mix(in oklab, var(--c, var(--accent)) 55%, black);
@@ -482,7 +443,6 @@
     cursor: default;
   }
 
-  /* @mention suggestions, floating just above the message box. */
   .mentions {
     position: absolute;
     left: 0;
@@ -527,7 +487,6 @@
     margin-top: 4px;
   }
 
-  /* Quoted parent shown inline above a reply message. */
   .reply-quote {
     margin-bottom: 2px;
     color: var(--faint);
@@ -540,7 +499,6 @@
     font-weight: 700;
   }
 
-  /* Banner above the compose box while a reply target is pending. */
   .reply-banner {
     display: flex;
     align-items: center;
@@ -576,10 +534,6 @@
     color: var(--text);
   }
 
-  /* Twitch-style reply affordance: a small round button that only appears
-     while hovering (or keyboard-focusing) the message, pinned to its top
-     right corner — anchored to the row itself, never to raw pointer
-     coordinates, so it can't end up off in open space. */
   .reply-btn {
     all: unset;
     position: absolute;

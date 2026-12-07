@@ -1,10 +1,3 @@
-// A chat session is keyed by channel ("provider:login") and lives for the
-// rest of the app session once anything first needs it — it is NOT torn down
-// when the viewing component switches away or unmounts. That's the point:
-// switching channels (or closing/reopening the side panel) must never dump
-// message history or reset the chat-pulse metadata. Metadata just keeps
-// recalculating on its normal schedule, in the background, for every channel
-// that's ever been opened this session.
 import { api } from './api';
 import { store } from './store.svelte';
 import type { ChannelRef, ChatFragment, ChatMessage } from './types';
@@ -35,9 +28,6 @@ export class ChatSession {
   messages = $state<ChatMessage[]>([]);
   me = $state<{ login: string; displayName: string } | null>(null);
 
-  /** @mention sources: people remembered from earlier sessions in this
-   *  channel, Twitch's member list, and everyone who chats. Not reactive —
-   *  only read imperatively while composing, like the old per-component map. */
   chatters: Map<string, string>;
   private spoke = new Map<string, string>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -56,14 +46,12 @@ export class ChatSession {
     this.chatters = new Map([...loadSaved(key), [ref.login.toLowerCase(), ref.displayName || ref.login]]);
   }
 
-  /** Connects once; later calls (another viewer, or revisiting the channel)
-   *  are no-ops — the connection and its history just keep going. */
   async ensureConnected() {
     if (this.connected) return;
     this.connected = true;
     store.chatPulse[this.key] ??= { perMin: 0, top: [] };
     this.pulseTimer = setInterval(() => this.recomputePulse(), 5_000);
-    void this.whoAmI(); // so your own lines are recognised from the start
+    void this.whoAmI();
     if (this.ref.provider === 'twitch') {
       await api.onChatters(this.key, (logins) => {
         for (const l of logins) if (!this.chatters.has(l)) this.chatters.set(l, l);
@@ -76,7 +64,7 @@ export class ChatSession {
   }
 
   private onMessage(m: ChatMessage) {
-    if (this.isEchoOfMine(m)) return; // already shown when you pressed Send
+    if (this.isEchoOfMine(m)) return;
     this.remember(m);
     this.trackPulse(m);
     this.messages = [...this.messages.slice(-(MAX_MESSAGES - 1)), m];
@@ -85,7 +73,7 @@ export class ChatSession {
   private remember(m: ChatMessage) {
     if (m.system || !m.login) return;
     const l = m.login.toLowerCase();
-    this.chatters.delete(l); // re-insert so the map stays bounded by most recent
+    this.chatters.delete(l);
     this.chatters.set(l, m.displayName || m.login);
     if (this.chatters.size > 3000) this.chatters.delete(this.chatters.keys().next().value!);
     this.spoke.delete(l);
@@ -105,7 +93,6 @@ export class ChatSession {
       const merged = new Map([...loadSaved(this.key), ...this.spoke]);
       localStorage.setItem(savedKey(this.key), JSON.stringify([...merged].slice(-SAVED_MAX)));
     } catch {
-      /* storage full or unavailable: autocomplete still works for this session */
     }
   }
 
@@ -114,8 +101,6 @@ export class ChatSession {
     this.pulseTimes.push(Date.now());
     for (const f of m.fragments) if (f.type === 'emote') this.pulseEmotes.set(f.text, (this.pulseEmotes.get(f.text) ?? 0) + 1);
   }
-  /** Runs on a plain timer rather than being reset on switch, so the rolling
-   *  5-minute window just naturally ages out old activity either way. */
   private recomputePulse() {
     const cutoff = Date.now() - 5 * 60_000;
     this.pulseTimes = this.pulseTimes.filter((t) => t >= cutoff);
@@ -134,9 +119,6 @@ export class ChatSession {
     return this.me;
   }
 
-  // Twitch never sends a message back to the connection it came from, so the
-  // sender shows it the moment they press Send. YouTube and Kick do send it
-  // back; that copy is dropped here so it doesn't appear twice.
   private isEchoOfMine(m: ChatMessage) {
     if (m.system || !this.me || m.login.toLowerCase() !== this.me.login) return false;
     const now = Date.now();
@@ -148,9 +130,6 @@ export class ChatSession {
     return true;
   }
 
-  /** Throws (after reverting the optimistic local line and adding a system
-   *  note) so the caller can restore the unsent draft text. `replyTo` is the
-   *  parent message being replied to (Twitch only; ignored otherwise). */
   async send(text: string, replyTo?: ChatMessage) {
     const self = await this.whoAmI();
     const local: ChatMessage = {
@@ -186,9 +165,6 @@ export class ChatSession {
 
 const sessions = new Map<string, ChatSession>();
 
-/** The shared session for a channel key, created on first use. Every viewer
- *  of the same channel (the dashboard drawer, a channel window) gets the
- *  same instance, and it keeps running after they're done looking at it. */
 export function getChatSession(key: string, ref: ChannelRef): ChatSession {
   let s = sessions.get(key);
   if (!s) {

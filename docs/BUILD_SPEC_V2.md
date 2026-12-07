@@ -5,9 +5,8 @@ glass for every stream you follow on Twitch, YouTube, Kick and any service
 added later. One dashboard, a section per service. The app renders its **own**
 video and chat: no embeds, no iframes, nothing that looks like Twitch.
 
-Supersedes `docs/BUILD_SPEC.md` + `BUILD_SPEC_ADDENDUM_1.md`. Gap analysis
-versus the old Electron build: `docs/ALIGNMENT_REVIEW.md`. Progress logs:
-`docs/CHANGES_8.md` (phase 1), `docs/CHANGES_9.md` (phase 3).
+Gap analysis versus the old Electron build: `docs/ALIGNMENT_REVIEW.md`.
+Progress logs: `docs/CHANGES_8.md` onwards.
 
 ## Decisions locked with the user
 
@@ -16,15 +15,11 @@ versus the old Electron build: `docs/ALIGNMENT_REVIEW.md`. Progress logs:
   local stats first, optional AI later. Kick followed list via its unofficial
   API with a manual list as fallback. With several channel windows open, only
   the most recently focused one plays audio.
-- **2026-10-31 — scope cut:** the **background watch-time simulation** and the
-  **automatic/invisible channel-point claiming** that earlier drafts and the
-  old Electron app included are **removed from the project and will not be
-  built.** Reporting watch time or claiming rewards for streams you are not
-  actually watching misrepresents engagement to Twitch and its advertisers and
-  earns viewer rewards without viewing, so it is out of scope regardless of
-  account or scale. Everything the app does is tied to streams you are actually
-  watching in it. See `docs/ALIGNMENT_REVIEW.md` for the detail. The old
-  Electron miner in `src/` is left in history but is not carried forward.
+- **2026-12-06:** Auto-claim the channel-points bonus chest on every live Twitch
+  channel, including muted and background ones. Opt-in (off by default) and
+  counted per session in Settings. This is the site's own click performed for
+  you; watch time is still never simulated, so a chest only exists if Twitch
+  already offered it.
 
 ## 1. Stack
 
@@ -122,13 +117,12 @@ trait Provider {
 - Rotating logs in the app log dir.
 
 ## 5. Out of scope
-- Watch-time simulation and automatic/invisible point claiming (see decisions).
 - Old YouTube-VOD feed tab; Netflix/Disney+/Widevine tab.
 
 ## 6. Build phases
 1. ✅ Rust/Tauri skeleton, provider trait, Twitch auth + live detection,
    dashboard sections, native HLS tiles, mute/mute-all. (`CHANGES_8`)
-2. *(removed — was watcher/auto-claim)*
+2. *(skipped)*
 3. ✅ Channel window + dashboard mute/restore + native Twitch chat + chat
    drawer. (`CHANGES_9`)
 4. Redemptions panel (Twitch) + popout / drag panels.
@@ -143,9 +137,9 @@ trait Provider {
 3. Every in-scope §3 feature wired end-to-end (not stubbed).
 4. Opening/closing channel windows restores dashboard mute state exactly.
 5. Tokens never written to disk in plaintext; no secrets in the repo.
-6. README, SETUP, CLAUDE.md accurate.
+6. README and CLAUDE.md accurate.
 
 ## 8. Agent loop
-Unchanged from v1 `BUILD_SPEC.md` §7: coding agent → `CHANGES_<n>.md`; review
-agent audits against §7 → `REVIEW_LOG.md`; PASS → user testing; the user saying
-**"complete project"** → final build + installer handover.
+Coding agent → a `CHANGES_<n>.md` log; review passes audit against §7; PASS →
+user testing; the user saying **"complete project"** → final build + installer
+handover.

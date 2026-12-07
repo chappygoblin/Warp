@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Quick-switch bubbles (spec §3.4.1): the other live channels as a row of
-  // avatars above the video in a channel window. Picking one switches this
-  // window in place. The channel being watched is never offered.
   import { compact, store } from '../lib/store.svelte';
   import { tileKey, type LiveStream } from '../lib/types';
 
@@ -10,14 +7,11 @@
     pending = null,
     onPick,
   }: {
-    /** "provider:login" this window is showing. */
     current: string;
-    /** Key being switched to (spinner ring), if a switch is loading. */
     pending?: string | null;
     onPick: (s: LiveStream) => void;
   } = $props();
 
-  // Shared by every channel window (localStorage), like the playback prefs.
   const COLLAPSE_KEY = 'warp.bubbles.collapsed';
   function readCollapsed() {
     try {
@@ -32,7 +26,6 @@
     try {
       localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
     } catch {
-      /* not persisted this session */
     }
   }
   $effect(() => {
@@ -43,7 +36,6 @@
     return () => window.removeEventListener('storage', onStorage);
   });
 
-  // Dashboard order: sections in provider order, then by viewers (as Section does).
   const bubbles = $derived(
     (store.snapshot?.providers ?? [])
       .filter((p) => p.available)
@@ -53,7 +45,6 @@
   const elsewhere = $derived(new Set(store.channelWindows.filter((k) => k !== current)));
 
   let row: HTMLElement | undefined = $state();
-  // Vertical wheel scrolls the row sideways.
   function onWheel(e: WheelEvent) {
     if (!row || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     row.scrollLeft += e.deltaY;
@@ -153,7 +144,6 @@
   .bubble:focus-visible {
     box-shadow: var(--focus-ring);
   }
-  /* Already playing in another window: clicking focuses that one. */
   .bubble.open {
     box-shadow: 0 0 0 2px var(--signal);
   }

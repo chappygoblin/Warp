@@ -1,12 +1,3 @@
-//! Kick provider — UNOFFICIAL v2 API (ToS grey, accepted risk). Followed lists
-//! need a Kick login we don't have, so per the plan this uses a **manual slug
-//! list** (Settings → Kick). Live status + playback come from the channel API;
-//! chat is read-only over Pusher (`kick/chat.rs`). Sending needs Kick OAuth,
-//! which is not wired yet.
-//!
-//! NOTE: kick.com sits behind Cloudflare and may reject non-browser requests;
-//! if live detection 403s, that is the cause (flagged for follow-up).
-
 pub mod chat;
 
 use std::collections::HashMap;
@@ -132,7 +123,6 @@ impl Provider for Kick {
     }
 
     async fn account(&self) -> Option<Account> {
-        // No Kick login; "connected" means the user has added channels to watch.
         let n = self.slugs().await.len();
         (n > 0).then(|| Account { id: "kick".into(), login: String::new(), display_name: format!("{n} channel{}", if n == 1 { "" } else { "s" }), avatar: None })
     }

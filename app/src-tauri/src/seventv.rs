@@ -1,13 +1,3 @@
-//! Optional 7TV emotes for Twitch chat (Settings → Twitch → "Allow 7TV Emotes",
-//! off by default). When on, we fetch 7TV's global emote set plus the channel's
-//! set (keyed by the Twitch user id from IRC `room-id`) and turn matching words
-//! in chat text into emote fragments. Native Twitch emotes always win: only
-//! plain text fragments are scanned.
-//!
-//! 7TV is a third-party service (not Twitch), so nothing here runs, and no
-//! request goes to 7tv.io, unless the setting is on. A failed or missing set
-//! just means no 7TV emotes for that channel; chat itself is never affected.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,12 +9,9 @@ use crate::chatmsg::Fragment;
 
 const API: &str = "https://7tv.io/v3";
 const CDN: &str = "https://cdn.7tv.app/emote";
-/// Re-fetch sets this often so newly added channel emotes show up.
 const TTL: Duration = Duration::from_secs(15 * 60);
-/// After a failed fetch, wait this long before trying again.
 const RETRY: Duration = Duration::from_secs(2 * 60);
 
-/// Emote name -> image URL.
 pub type EmoteMap = HashMap<String, String>;
 
 struct Entry {
@@ -43,7 +30,6 @@ const GLOBAL: &str = "global";
 
 pub struct SevenTv {
     http: reqwest::Client,
-    /// Keyed by "global" or a Twitch room id.
     sets: RwLock<HashMap<String, Entry>>,
     in_flight: Mutex<HashSet<String>>,
 }
@@ -70,8 +56,6 @@ impl SevenTv {
         Self { http, sets: RwLock::new(HashMap::new()), in_flight: Mutex::new(HashSet::new()) }
     }
 
-    /// Start background fetches for the global set and `room_id`'s set if they
-    /// are missing or stale. Never blocks chat.
     pub fn ensure(self: &Arc<Self>, room_id: Option<&str>) {
         let mut keys = vec![GLOBAL.to_string()];
         if let Some(r) = room_id.filter(|r| !r.is_empty()) {
@@ -90,7 +74,7 @@ impl SevenTv {
             }
         }
         if !self.in_flight.lock().await.insert(key.clone()) {
-            return; // someone else is already fetching it
+            return;
         }
         let result = self.fetch(&key).await;
         let entry = match result {
@@ -100,7 +84,6 @@ impl SevenTv {
             }
             Err(e) => {
                 tracing::debug!(set = %key, "7TV emotes unavailable: {e:#}");
-                // Keep whatever we had before; just schedule a retry.
                 let old = self.sets.read().await.get(&key).map(|e| e.emotes.clone()).unwrap_or_default();
                 Entry { emotes: old, fetched: Instant::now(), ok: false }
             }
@@ -115,7 +98,6 @@ impl SevenTv {
         } else {
             let resp = self.http.get(format!("{API}/users/twitch/{key}")).send().await?;
             if resp.status() == reqwest::StatusCode::NOT_FOUND {
-                // Channel has no 7TV account: a valid, empty answer.
                 return Ok(EmoteMap::new());
             }
             resp.error_for_status()?.json::<User>().await?.emote_set.unwrap_or(EmoteSet { emotes: Vec::new() })
@@ -123,8 +105,6 @@ impl SevenTv {
         Ok(to_map(set))
     }
 
-    /// The emotes usable in `room_id` right now (channel set overrides global).
-    /// Returns `None` until something has loaded.
     pub async fn emotes_for(&self, room_id: Option<&str>) -> Option<Arc<EmoteMap>> {
         let sets = self.sets.read().await;
         let global = sets.get(GLOBAL).map(|e| e.emotes.clone());
@@ -151,8 +131,6 @@ fn to_map(set: EmoteSet) -> EmoteMap {
         .collect()
 }
 
-/// Replace whole words in text fragments that match a 7TV emote name.
-/// Whitespace is preserved exactly; emote fragments are left alone.
 pub fn apply(fragments: Vec<Fragment>, emotes: &EmoteMap) -> Vec<Fragment> {
     if emotes.is_empty() {
         return fragments;
@@ -181,7 +159,6 @@ pub fn apply(fragments: Vec<Fragment>, emotes: &EmoteMap) -> Vec<Fragment> {
     out
 }
 
-/// Split into alternating runs of whitespace and non-whitespace.
 fn split_keep_ws(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;

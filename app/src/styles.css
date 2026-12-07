@@ -1,32 +1,14 @@
-/* Warp — themes + Liquid Glass.
- *
- * Layers (apple-design skill / liquid-glass.md):
- *   content    → solid surfaces: tiles, video, the chat log and reward grid
- *                (`--inner` cards inside the glass panels)
- *   functional → floating glass: top-bar controls, the chat drawer, the
- *                settings sheet, dialogs. Only these use --glass.
- *
- * Colour roles:
- *   --accent  lavender/blue: things you do (primary buttons, links, focus)
- *   --signal  mint/amber: sound. The audible tile, its speaker, Mute all.
- *
- * Themes: Midnight / Nebula / Slate are the dark palettes the user picks
- * (html[data-theme]). When Windows is in light mode, Pebble replaces whichever
- * is picked, so there is no in-app light/dark switch.
- */
-
 :root {
   color-scheme: dark;
   --font: 'Manrope Variable', Manrope, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
 
-  /* Midnight (default) */
   --bg: #07080c;
-  --panel: #12131a; /* tile surface */
+  --panel: #12131a;
   --panel-2: #191a23;
   --line: rgba(255, 255, 255, 0.08);
-  --inner: rgba(8, 9, 13, 0.72); /* solid-ish content card inside glass */
-  --well: rgba(0, 0, 0, 0.3); /* inputs and segmented-control tracks */
+  --inner: rgba(8, 9, 13, 0.72);
+  --well: rgba(0, 0, 0, 0.3);
 
   --glass: rgba(28, 30, 42, 0.62);
   --glass-solid: #14161f;
@@ -38,7 +20,6 @@
   --text: #f3f2f8;
   --dim: #b4b3c4;
   --faint: #8b8a9e;
-  /* text on tiles (tiles stay dark in every theme) */
   --tile-text: #f3f2f8;
   --tile-dim: #b4b3c4;
   --tile-faint: #8f8ea2;
@@ -55,7 +36,6 @@
   --on-warn: #1a1000;
   --danger: #ff6b79;
 
-  /* Service colours (swatches; logos come from ServiceIcon) */
   --twitch: #9146ff;
   --youtube: #ff0000;
   --kick: #53fc19;
@@ -63,15 +43,14 @@
   --youtube-text: #ff7d8c;
   --kick-text: #7fe08a;
 
-  --radius: 26px; /* tiles, cards */
-  --radius-sm: 18px; /* video, inner cards */
+  --radius: 26px;
+  --radius-sm: 18px;
   --shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.65);
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
   --star-a: #f5c451;
   --star-b: #6ea8ff;
   --star-c: #5fd39b;
   --star-d: #ff7a7a;
-  /* Logo: rings in the sound colour by default (see Logo.svelte) */
   --logo-ring: var(--signal);
   --logo-tile: #0e0f14;
 }
@@ -99,7 +78,7 @@
   --accent-line: rgba(220, 188, 255, 0.45);
   --signal: #8ff5dc;
   --on-signal: #06302a;
-  --logo-ring: var(--accent); /* lavender rings, mint star */
+  --logo-ring: var(--accent);
 }
 
 :root[data-theme='slate'] {
@@ -115,7 +94,7 @@
   --glass-highlight: rgba(255, 255, 255, 0.1);
   --text: #eef1f7;
   --dim: #b8bfcd;
-  --faint: #a3aab9; /* 5.0:1 on glass */
+  --faint: #a3aab9;
   --tile-text: #eef1f7;
   --tile-dim: #b8bfcd;
   --tile-faint: #a3aab9;
@@ -127,12 +106,11 @@
   --on-signal: #2e1700;
 }
 
-/* Pebble: Windows light mode, whatever dark theme is picked. */
 @media (prefers-color-scheme: light) {
   :root:root {
     color-scheme: light;
     --bg: #d5d4cb;
-    --panel: #121318; /* tiles stay black, like the home-screen icons */
+    --panel: #121318;
     --panel-2: #1a1b21;
     --line: rgba(0, 0, 0, 0.1);
     --inner: rgba(250, 250, 246, 0.8);
@@ -143,12 +121,12 @@
     --glass-highlight: rgba(255, 255, 255, 0.85);
     --text: #18181b;
     --dim: #3f3f3a;
-    --faint: #55554e; /* 5.05:1 on the ground */
+    --faint: #55554e;
     --tile-text: #f3f2f8;
     --tile-dim: #b4b3c4;
     --tile-faint: #8f8ea2;
     --tile-line: rgba(255, 255, 255, 0.12);
-    --accent: #4b2ed6; /* 5.3:1 on the ground */
+    --accent: #4b2ed6;
     --on-accent: #ffffff;
     --accent-weak: rgba(75, 46, 214, 0.14);
     --accent-line: rgba(75, 46, 214, 0.4);
@@ -197,7 +175,6 @@ textarea::placeholder {
   opacity: 1;
 }
 
-/* Liquid Glass material for the floating functional layer. */
 .glass {
   background: var(--glass);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -206,7 +183,6 @@ textarea::placeholder {
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
 }
 
-/* Buttons: capsules and circles. */
 .btn {
   height: 40px;
   display: inline-flex;
@@ -268,7 +244,6 @@ textarea::placeholder {
   padding: 0;
 }
 
-/* Text fields: a capsule well. */
 .field {
   height: 44px;
   display: flex;
@@ -294,7 +269,6 @@ textarea::placeholder {
   font-size: 14px;
 }
 
-/* Segmented control: a capsule track with a raised glass pill. */
 .segmented {
   display: flex;
   padding: 4px;
@@ -320,7 +294,6 @@ textarea::placeholder {
   z-index: 1;
   transition: color 0.25s ease;
 }
-/* The sliding bubble (see lib/glide.ts). */
 .glide-pill {
   position: absolute;
   top: 0;
@@ -387,15 +360,12 @@ textarea:focus-visible {
   background: transparent;
 }
 
-/* Honour the system accessibility settings the skill calls out.
- * prefers-reduced-transparency works in WebView2 (Tauri on Windows). */
 @media (prefers-reduced-transparency: reduce) {
   :root:root:root {
     --glass: var(--glass-solid);
     --glass-filter: none;
   }
 }
-/* Windows contrast themes / increased contrast: opaque glass, stronger lines. */
 @media (prefers-contrast: more) {
   :root:root:root {
     --glass: var(--glass-solid);

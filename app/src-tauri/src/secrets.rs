@@ -1,8 +1,4 @@
-//! Token storage in the OS credential store (Windows Credential Manager).
-//! Entries appear as "Warp / <key>" in Credential Manager.
-
 const SERVICE: &str = "Warp";
-/// Name used before the rename. Read once, moved to `SERVICE`, then deleted.
 const LEGACY_SERVICE: &str = "MultiStream";
 
 fn read(service: &str, key: &str) -> Option<String> {
@@ -21,7 +17,6 @@ pub fn load(key: &str) -> Option<String> {
     if let Some(v) = read(SERVICE, key) {
         return Some(v);
     }
-    // Sign-ins saved by MultiStream: move them across so nobody has to log in again.
     let v = read(LEGACY_SERVICE, key)?;
     match store(key, &v) {
         Ok(()) => {

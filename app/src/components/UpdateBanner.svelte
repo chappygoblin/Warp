@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Shown on the dashboard once a newer Warp has been downloaded in the
-  // background. Nothing installs until you click Restart, so an update never
-  // cuts into a stream you're watching.
   import { onDestroy, onMount } from 'svelte';
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import { api } from '../lib/api';
@@ -24,7 +21,7 @@
   async function restart() {
     phase = 'installing';
     try {
-      await api.updateInstall(); // Warp closes here when it works
+      await api.updateInstall();
     } catch (e) {
       phase = 'error';
       error = String(e);

@@ -1,25 +1,13 @@
-//! Twitch chat over IRC-on-WebSocket (official: wss://irc-ws.chat.twitch.tv).
-//! Read works anonymously; sending needs the user's token (we hold chat scopes
-//! from the Phase-1 login). We parse IRC tags into a normalised `ChatMessage`
-//! with inline emote fragments, so the UI renders chat itself — no embed.
-
 pub use crate::chatmsg::{ChatMessage, Fragment};
 
 pub const WS_URL: &str = "wss://irc-ws.chat.twitch.tv:443";
 const EMOTE_CDN: &str = "https://static-cdn.jtvnw.net/emoticons/v2";
 
-/// What one parsed IRC line asks the connection to do.
 pub enum Line {
-    /// Reply with `PONG :<token>`.
     Ping(String),
     Message(Box<ChatMessage>),
-    /// A NOTICE (e.g. auth failure) surfaced to the user.
     Notice(String),
-    /// ROOMSTATE after JOIN: carries the channel's Twitch user id (`room-id`).
     RoomState(String),
-    /// Logins present in the channel (membership cap: the NAMES list on join,
-    /// then JOIN lines). Twitch only sends these for channels under ~1,000
-    /// chatters; bigger channels list moderators only.
     Members(Vec<String>),
     Ignore,
 }
@@ -42,7 +30,6 @@ pub fn parse_line(raw: &str) -> Line {
         (std::collections::HashMap::new(), raw)
     };
 
-    // rest = [":"prefix SP] command params
     let (prefix, rest) = if let Some(r) = rest.strip_prefix(':') {
         match r.split_once(' ') {
             Some((p, rest)) => (Some(p), rest),
@@ -62,12 +49,10 @@ pub fn parse_line(raw: &str) -> Line {
             Some(id) if !id.is_empty() => Line::RoomState(id.clone()),
             _ => Line::Ignore,
         },
-        // :me.tmi.twitch.tv 353 me = #chan :a b c
         "353" => {
             let names = args.split_once(" :").map(|(_, n)| n).unwrap_or("");
             Line::Members(names.split_whitespace().map(|n| n.to_lowercase()).collect())
         }
-        // :user!user@user.tmi.twitch.tv JOIN #chan
         "JOIN" => match prefix.and_then(|p| p.split('!').next()) {
             Some(u) if !u.is_empty() => Line::Members(vec![u.to_lowercase()]),
             _ => Line::Ignore,
@@ -87,7 +72,6 @@ fn parse_tags(s: &str) -> std::collections::HashMap<String, String> {
         .collect()
 }
 
-/// IRCv3 tag value unescaping.
 fn unescape_tag(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut chars = v.chars();
@@ -114,7 +98,6 @@ fn parse_privmsg(
     prefix: Option<&str>,
     args: &str,
 ) -> Option<ChatMessage> {
-    // args = "#channel :message text"
     let (_, text) = args.split_once(" :").or_else(|| args.split_once(':'))?;
     let login = prefix
         .and_then(|p| p.split('!').next())
@@ -143,15 +126,12 @@ fn parse_badges(s: &str) -> Vec<String> {
     s.split(',').filter(|b| !b.is_empty()).filter_map(|b| b.split('/').next()).map(str::to_string).collect()
 }
 
-/// Splits the message into text and emote fragments using the `emotes` tag
-/// (`<id>:<start>-<end>[,<start>-<end>][/<id>:...]`). Ranges index code points.
 fn build_fragments(text: &str, emotes: &str) -> Vec<Fragment> {
     let chars: Vec<char> = text.chars().collect();
     if emotes.is_empty() {
         return vec![Fragment::Text { text: text.to_string() }];
     }
 
-    // (start, end_inclusive, emote_id)
     let mut spans: Vec<(usize, usize, &str)> = Vec::new();
     for group in emotes.split('/') {
         let Some((id, ranges)) = group.split_once(':') else { continue };
@@ -174,7 +154,7 @@ fn build_fragments(text: &str, emotes: &str) -> Vec<Fragment> {
     let mut cursor = 0usize;
     for (a, b, id) in spans {
         if a < cursor {
-            continue; // overlapping / out of order guard
+            continue;
         }
         if a > cursor {
             let t: String = chars[cursor..a].iter().collect();
@@ -212,7 +192,6 @@ mod tests {
         assert_eq!(m.login, "coder");
         assert_eq!(m.color.as_deref(), Some("#1E90FF"));
         assert_eq!(m.badges, vec!["broadcaster", "subscriber"]);
-        // "Hello " / emote "Kappa" / " world"
         assert_eq!(m.fragments.len(), 3);
         assert!(matches!(&m.fragments[0], Fragment::Text { text } if text == "Hello "));
         assert!(matches!(&m.fragments[1], Fragment::Emote { text, url } if text == "Kappa" && url.contains("/25/")));
@@ -263,7 +242,6 @@ mod tests {
 
     #[test]
     fn unicode_emote_ranges() {
-        // Leading multibyte char shifts byte offsets; code-point ranges must still line up.
         let raw = "@emotes=1:2-3;display-name=u :u!u@u.tmi.twitch.tv PRIVMSG #c :é :) !";
         let Line::Message(m) = parse_line(raw) else { panic!() };
         assert!(m.fragments.iter().any(|f| matches!(f, Fragment::Emote { text, .. } if text == ":)")));

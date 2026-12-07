@@ -1,8 +1,4 @@
 <script lang="ts">
-  // The Warp mark: stream tiles receding down a tunnel to a star, the one
-  // stream you can hear. In the app it follows the theme (--logo-ring and
-  // --signal in styles.css); the Windows icon files are the Midnight mint
-  // version, since Windows only takes one.
   let { size = 40 }: { size?: number } = $props();
   const small = $derived(size < 28);
 </script>

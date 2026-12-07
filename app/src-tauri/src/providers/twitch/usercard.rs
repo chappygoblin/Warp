@@ -1,15 +1,3 @@
-//! User card (click a name in Twitch chat): profile, follower total, and a
-//! GitHub-style activity grid built from saved past broadcasts plus the
-//! channel's upcoming schedule. All official Helix endpoints, using the app's
-//! normal Twitch sign-in.
-//!
-//! - `users?login=`                       profile
-//! - `channels/followers?broadcaster_id=` `total` is returned to any signed-in
-//!                                         user (the follower list itself isn't)
-//! - `schedule?broadcaster_id=`           upcoming segments; 404 = no schedule
-//! - `videos?user_id=&type=archive`       past broadcasts (only if the streamer
-//!                                         keeps VODs; Twitch keeps 7–60 days)
-
 use anyhow::{anyhow, bail, Context};
 use serde::Serialize;
 use serde_json::Value;
@@ -24,35 +12,25 @@ pub struct UserCard {
     pub display_name: String,
     pub avatar: String,
     pub description: String,
-    /// "partner" | "affiliate" | "".
     pub broadcaster_type: String,
-    /// RFC 3339 account creation time.
     pub created_at: String,
-    /// None when Twitch didn't return it.
     pub followers: Option<u64>,
-    /// Saved past broadcasts, newest first.
     pub past: Vec<Slot>,
-    /// Upcoming scheduled streams (None = the channel has no schedule).
     pub schedule: Option<Vec<Slot>>,
-    /// Active schedule vacation, if any.
     pub vacation: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slot {
-    /// RFC 3339 start.
     pub start: String,
-    /// Length in seconds (past broadcasts; 0 if unknown).
     pub secs: u64,
-    /// RFC 3339 end (upcoming slots only; the UI works out the length).
     pub end: Option<String>,
     pub title: String,
     pub category: Option<String>,
 }
 
 impl Twitch {
-    /// One Helix GET as raw JSON. Ok(None) on 404 (e.g. no schedule).
     async fn helix_raw(&self, path: &str, query: &[(&str, String)]) -> anyhow::Result<Option<Value>> {
         let (client_id, token) = {
             let g = self.auth.read().await;
@@ -93,7 +71,6 @@ impl Twitch {
             self.helix_raw("videos", &vq),
         );
 
-        // Follower total and history are extras: a failure there still shows the card.
         let followers = match followers {
             Ok(v) => v.and_then(|v| v["total"].as_u64()),
             Err(e) => {
@@ -175,7 +152,6 @@ fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// Helix VOD durations look like "3h2m1s", "45m10s", "59s".
 fn parse_duration(d: &str) -> u64 {
     let (mut total, mut n) = (0u64, 0u64);
     for c in d.chars() {

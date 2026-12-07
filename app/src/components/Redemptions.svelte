@@ -14,11 +14,8 @@
   let prompting = $state<Reward | null>(null);
   let promptText = $state('');
 
-  // Redemptions are Twitch-only for now.
   const supported = $derived(channel.provider === 'twitch');
 
-  // Title filter: every typed word must appear in the title; titles that start
-  // with the query sort first. Enter redeems when the match is unambiguous.
   let query = $state('');
   const usable = (r: Reward) => r.affordable && r.enabled && !r.paused && r.inStock;
   const shown = $derived.by(() => {
@@ -66,7 +63,7 @@
     try {
       linking = await api.pointsLinkStart();
       await api.openExternal(linking.verificationUri);
-      await api.pointsLinkWait(); // resolves when approved
+      await api.pointsLinkWait();
       linking = null;
       store.pointsLinked();
       await load();
@@ -86,8 +83,6 @@
     }
   }
 
-  // Spending points can't be reversed, so a click starts a short undo window
-  // instead of firing at once. Still one click; nothing to confirm.
   const UNDO_MS = 3000;
   type Pending = { reward: Reward; input: string | null; channelId: string };
   let pending = $state<Pending | null>(null);
@@ -96,7 +91,7 @@
   function queue(r: Reward, input: string | null) {
     prompting = null;
     if (!list) return;
-    if (pending) commit(); // a second click sends the first one now
+    if (pending) commit();
     toast = '';
     pending = { reward: r, input, channelId: list.channelId };
     clearTimeout(pendingTimer);
@@ -128,7 +123,6 @@
     }
   }
 
-  // Leaving the panel mid-countdown still sends what was clicked.
   onDestroy(() => {
     clearTimeout(toastTimer);
     if (pending) {
@@ -140,7 +134,6 @@
 
   let toastErr = $state(false);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  // Confirmations fade after 4 s; errors stay until dismissed.
   function flash(msg: string, err = false) {
     toast = msg;
     toastErr = err;
@@ -148,7 +141,6 @@
     if (!err) toastTimer = setTimeout(() => (toast = ''), 4000);
   }
 
-  // Reload when the target channel changes.
   $effect(() => {
     void channel.login;
     load();
@@ -263,7 +255,6 @@
     flex-direction: column;
     gap: 10px;
   }
-  /* Content layer inside the glass. */
   .card {
     border-radius: 20px;
     background: var(--inner);

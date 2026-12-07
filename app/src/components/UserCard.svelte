@@ -1,7 +1,4 @@
 <script lang="ts">
-  // User card window (?panel=user&login=…): opened by clicking a name in Twitch
-  // chat. Profile, follower total, and a GitHub-style grid: past weeks shaded
-  // by hours streamed (saved broadcasts), upcoming weeks by the schedule.
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import type { UserCard, UserSlot } from '../lib/types';
@@ -14,7 +11,7 @@
 
   let card = $state<UserCard | null>(null);
   let error = $state('');
-  let picked = $state<string | null>(null); // day key shown in the detail line
+  let picked = $state<string | null>(null);
 
   onMount(async () => {
     try {
@@ -24,7 +21,6 @@
     }
   });
 
-  // ---------- dates (local time) ----------
   const keyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -52,7 +48,6 @@
       if (Date.parse(s.start) >= today.getTime()) add(s);
     });
 
-    // Columns are Sun–Sat weeks; start PAST_WEEKS-1 weeks before this week's Sunday.
     const start = new Date(today);
     start.setDate(start.getDate() - start.getDay() - (PAST_WEEKS - 1) * 7);
     const cols: Day[][] = [];
@@ -72,7 +67,6 @@
 
   const level = (secs: number) => (secs <= 0 ? 0 : secs < 2 * 3600 ? 1 : secs < 4 * 3600 ? 2 : secs < 6 * 3600 ? 3 : 4);
 
-  // Month label above the first column whose week starts in a new month.
   const monthLabels = $derived(
     weeks.map((col, i) => {
       const m = col[0].date.getMonth();
@@ -83,7 +77,6 @@
   const allDays = $derived(weeks.flat());
   const pickedDay = $derived(allDays.find((d) => d.key === picked) ?? null);
 
-  // ---------- summary ----------
   const pastDays = $derived(allDays.filter((d) => !d.future && d.secs > 0));
   const pastHours = $derived(pastDays.reduce((a, d) => a + d.secs, 0) / 3600);
   const next = $derived(
@@ -314,7 +307,6 @@
     font-size: 12.5px;
   }
 
-  /* ---------- contribution grid ---------- */
   .grid-wrap {
     --cell: 13px;
     --gap: 3px;
@@ -380,7 +372,6 @@
   .cell.l4 {
     background: var(--accent);
   }
-  /* Upcoming days: the schedule. Dashed outline so it never reads as history. */
   .cell.future.l0 {
     background: transparent;
     box-shadow: inset 0 0 0 1px var(--line);

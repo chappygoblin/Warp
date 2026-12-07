@@ -12,7 +12,6 @@
   import type { ProviderId } from './lib/types';
   import { store } from './lib/store.svelte';
 
-  // A channel window is the same bundle loaded with ?channel=provider:login.
   const params = new URLSearchParams(location.search);
   const channelKey = params.get('channel');
   const panel = params.get('panel');

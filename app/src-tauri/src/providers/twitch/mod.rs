@@ -1,11 +1,3 @@
-//! Twitch provider.
-//! - Auth: implicit grant against the user's own developer app (Helix).
-//! - Live: Helix `streams/followed` (official).
-//! - Playback: web GQL token -> usher HLS (unofficial, see playback.rs).
-//!
-//! Later phases add: chat (IRC/EventSub), watch-time + bonus claim + redemptions
-//!   (web GQL with a Twitch web-client token).
-
 pub mod auth;
 pub mod chat;
 pub mod playback;
@@ -33,7 +25,6 @@ pub struct TwitchAuth {
     pub access_token: String,
     pub client_id: String,
     pub account: Account,
-    /// Unix seconds, if Twitch reported one.
     pub expires_at: Option<i64>,
 }
 
@@ -42,7 +33,6 @@ pub struct Twitch {
     settings: Arc<RwLock<Settings>>,
     auth: RwLock<Option<TwitchAuth>>,
     avatars: Mutex<HashMap<String, String>>,
-    /// User-initiated channel-point redemptions (own device-code session).
     pub points: TwitchPoints,
     pub web: webauth::TwitchWeb,
 }
@@ -103,10 +93,9 @@ impl Twitch {
         }
     }
 
-    /// Full sign-in: browser OAuth -> validate -> fetch profile -> store in Credential Manager.
-    pub async fn login(&self, open: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<Account> {
+    pub async fn login(&self, app: &tauri::AppHandle) -> anyhow::Result<Account> {
         let client_id = crate::app_ids::twitch_client_id(&self.settings.read().await.twitch_client_id);
-        let grant = auth::implicit_grant(&client_id, open).await?;
+        let grant = self.web.oauth_login_via_window(app, &client_id).await?;
         let v = self.validate(&grant.access_token).await?.ok_or_else(|| anyhow!("Twitch rejected the new token"))?;
 
         let me = self.users(&client_id, &grant.access_token, std::slice::from_ref(&v.user_id)).await?.into_iter().next();
@@ -126,15 +115,12 @@ impl Twitch {
         Ok(account)
     }
 
-    /// (login, access_token) for IRC chat, if signed in. The Phase-1 token
-    /// carries chat:read/chat:edit, so it can both read and send.
     pub async fn chat_identity(&self) -> Option<(String, String)> {
         self.auth.read().await.as_ref().map(|a| (a.account.login.clone(), a.access_token.clone()))
     }
 
     pub async fn logout(&self) {
         if let Some(a) = self.auth.write().await.take() {
-            // Best-effort token revocation.
             let _ = self
                 .http
                 .post("https://id.twitch.tv/oauth2/revoke")
@@ -145,7 +131,6 @@ impl Twitch {
         secrets::delete(SECRET_KEY);
     }
 
-    /// Ok(None) = token invalid/expired.
     async fn validate(&self, token: &str) -> anyhow::Result<Option<Validate>> {
         let r = self
             .http
@@ -244,7 +229,6 @@ impl Provider for Twitch {
             }
         }
 
-        // Avatars (cached for the session).
         let missing: Vec<String> = {
             let cache = self.avatars.lock().await;
             streams.iter().filter(|s| !cache.contains_key(&s.user_id)).map(|s| s.user_id.clone()).collect()

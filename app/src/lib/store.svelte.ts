@@ -2,31 +2,21 @@ import { SvelteSet } from 'svelte/reactivity';
 import { api } from './api';
 import type { ChannelRef, ProviderId, Snapshot, UiPrefs } from './types';
 
-/** Central UI state (Svelte 5 runes). */
 class Store {
   snapshot = $state<Snapshot | null>(null);
   collapsed = $state<Partial<Record<ProviderId, boolean>>>({});
   unmuted = new SvelteSet<string>();
   filter = $state('');
-  /** Service pill in the top bar: show every section, or just one. */
   section = $state<'all' | ProviderId>('all');
   settingsOpen = $state(false);
-  /** Channel the dashboard chat drawer is pointed at. */
   selected = $state<ChannelRef | null>(null);
   drawerOpen = $state(false);
-  /** Open channel-window keys. While any is open, the dashboard is muted. */
   channelWindows = $state<string[]>([]);
   favorites = new SvelteSet<string>();
-  /** Set when Twitch ended the linked viewer session (rewards + ad-free). */
   pointsExpired = $state<string | null>(null);
-  /** Bumped after reconnecting so players fetch a fresh, signed-in stream. */
+  bonusClaims = $state(0);
   playbackEpoch = $state(0);
-  /** Ticks every 30s so uptime labels refresh. */
   now = $state(Date.now());
-  /** Chat activity (messages/min + top emotes) per channel key, kept by that
-   *  channel's ChatSession (see lib/chatSessions.svelte.ts) for the rest of
-   *  the app session — so it survives both switching tabs (Info remounts
-   *  fresh each time it's opened) and switching channels entirely. */
   chatPulse = $state<Record<string, { perMin: number; top: { name: string; n: number }[] }>>({});
 
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -43,9 +33,11 @@ class Store {
     }
     try {
       for (const k of await api.getFavorites()) this.favorites.add(k);
-    } catch { /* ignore */ }
+    } catch {   }
     this.pointsExpired = await api.pointsExpired().catch(() => null);
     await api.onPointsExpired((login) => (this.pointsExpired = login || 'your account'));
+    this.bonusClaims = await api.bonusClaimed().catch(() => 0);
+    await api.onBonus((n) => (this.bonusClaims = n));
     this.snapshot = await api.snapshot();
     await api.onLive((s) => (this.snapshot = s));
     await api.onChannels((keys) => (this.channelWindows = keys));
@@ -56,14 +48,12 @@ class Store {
     return this.snapshot?.providers.reduce((n, p) => n + p.live.length, 0) ?? 0;
   }
 
-  /** The live stream behind a channel ref, if it is live right now. */
   streamFor(ref: ChannelRef | null) {
     if (!ref) return null;
     const p = this.snapshot?.providers.find((x) => x.id === ref.provider);
     return p?.live.find((s) => s.login === ref.login) ?? null;
   }
 
-  /** Called after a successful (re)link: drop the banner, restart streams. */
   pointsLinked() {
     this.pointsExpired = null;
     this.playbackEpoch++;
@@ -73,17 +63,11 @@ class Store {
     return !this.unmuted.has(key);
   }
 
-  /** What a dashboard tile actually plays: muted if its intent is muted OR a
-   *  channel window is open (opening a channel mutes the whole dashboard). */
   effectiveMuted(key: string) {
     return this.channelWindows.length > 0 || !this.unmuted.has(key);
   }
 
   select(ref: ChannelRef) {
-    // Keep the same object identity when it's already the selected channel —
-    // SidePanel's chat/info widgets re-key off this reference, so swapping in
-    // an equal-but-new object (e.g. re-clicking the open tile) would otherwise
-    // reconnect chat and dump its history/pulse for no actual channel change.
     const same = this.selected?.provider === ref.provider && this.selected?.login === ref.login;
     if (!same) this.selected = ref;
     this.drawerOpen = true;

@@ -4,15 +4,14 @@ Warp (formerly MultiStream) is a **Windows desktop app for watching many live
 streams at once** in a single dashboard with a section per service. It is
 Tauri 2 (Rust core) + Svelte 5 + hls.js, and video is played by the app itself
 through an `hls://` proxy — **no embeds, no iframes, no third-party pages**.
-Version 0.2.0; all eight build phases are shipped.
+Version 0.3.0; all eight build phases are shipped.
 
 - **The app is `app/`.** The Electron v1 app (`src/` at the repo root,
   `package.json`, `electron-builder.yml`) was deleted when v2 shipped. Do not
   resurrect it from git history or port features back into it.
 - Spec: `docs/BUILD_SPEC_V2.md` (approved 2026-10-31). Gap analysis:
   `docs/ALIGNMENT_REVIEW.md`. Design review: `docs/DESIGN_REVIEW.md`.
-  `docs/BUILD_SPEC.md`, `docs/SETUP.md`, `docs/RESUME.md` and
-  `docs/CHANGES_*.md` describe the retired v1 — reference only.
+  Progress logs: `docs/CHANGES_8.md` onwards.
 
 ## Commands
 
@@ -35,10 +34,6 @@ compiling.
 
 ## Out of scope — do not build
 
-- **Background watch-time simulation and automatic/invisible channel-point
-  claiming were removed from the project on 2026-10-31** (see BUILD_SPEC_V2
-  "Decisions locked"). Never reintroduce them in any form. Redemptions happen
-  **only** on an explicit click.
 - No second credential flow for ad-free Twitch playback, and no widening of the
   `webauth.rs` host allowlists (see *Security* below).
 - No new third-party pages, webviews or embeds in the UI for any purpose without
@@ -110,14 +105,17 @@ dashboard; `?channel=provider:login&name=…` = channel window;
 ## Security and legal constraints (do not regress)
 
 - **No iframes, embeds or third-party pages in the UI, ever** — with exactly one
-  approved exception: `providers/twitch/webauth.rs::login_via_window`. It opens a
-  throwaway `twitch-web-login` window at `twitch.tv/login`, reads the httpOnly
-  `auth-token` cookie from the WebView's own cookie store, and closes. That window
-  matches **none** of the globs in `capabilities/default.json`, so it has zero IPC
-  access; navigation is restricted to `*.twitch.tv`; its `on_new_window` allows
-  only Twitch's federated sign-in popup (Google / Amazon / Apple / twitch.tv) built
-  on the same WebView2 environment. Do not add a second such window or widen those
-  hosts for any other purpose.
+  approved exception: the `twitch-web-login` window in
+  `providers/twitch/webauth.rs`. It hosts Twitch's sign-in/authorize pages, reads
+  the httpOnly `auth-token` cookie from the WebView's own cookie store, and also
+  carries the OAuth loopback redirect so one sign-in yields both credentials. That
+  window matches **none** of the globs in `capabilities/default.json`, so it has
+  zero IPC access; navigation is restricted to `*.twitch.tv` plus exactly
+  `http://localhost:47822/twitch/callback` and `/twitch/deliver` (the OAuth
+  loopback, nothing else); its `on_new_window` allows only Twitch's federated
+  sign-in popup (Google / Amazon / Apple / twitch.tv) built on the same WebView2
+  environment. Do not add a second such window or widen those hosts for any other
+  purpose.
 - **Tokens never touch disk in plaintext.** `secrets.rs` stores them in Windows
   Credential Manager as `Warp/twitch`, `Warp/twitch-points`, `Warp/twitch-web`,
   `Warp/youtube`; entries from the old `MultiStream` service are moved across on
@@ -132,7 +130,9 @@ dashboard; `?channel=provider:login&name=…` = channel window;
   playback tokens, the TV-client redemptions session, `webauth.rs`, and Kick's
   v2 API all live inside their provider module and must degrade gracefully.
   Playback token order is web session -> TV session -> anonymous, and every
-  fallback is logged at warn. `points.rs` is user-initiated only.
+  fallback is logged at warn. `points.rs` does user-initiated redemptions plus
+  the opt-in bonus-chest auto-claim (`auto_claim_bonus`, off by default); watch
+  time is never simulated, only chests Twitch already offers are claimed.
 - YouTube live detection scrapes the channel `/live` page **on purpose**: it
   costs no API quota. Only chat and subscriptions use the Data API.
 - Any new hosted webview or navigation needs its hosts added to a nav guard, not
@@ -179,6 +179,13 @@ dashboard; `?channel=provider:login&name=…` = channel window;
 signature-verifies, then waits for the user's **Restart to update** — it is driven
 from Rust, so no WebView capability is involved.
 
+Two channels: **stable** (`releases/latest`) and the opt-in **dev** channel (the
+rolling prerelease tagged `dev`, `.../releases/download/dev/latest.json`). The
+choice is `dev_updates` in `settings.json`, surfaced as **Dev versions** in
+Settings; every check re-reads it, and switching channels discards a download
+from the other one. A `v*` tag publishes a stable draft; a manual workflow
+dispatch of `release.yml` replaces the dev prerelease.
+
 - `.github/workflows/release.yml` (repo root) builds, signs and drafts a release on
   a `v*` tag. It needs repo secrets `TAURI_SIGNING_PRIVATE_KEY` and
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and passes
@@ -194,9 +201,10 @@ from Rust, so no WebView capability is involved.
 ## Working style
 
 - Keep `README.md` (root pointer + `app/README.md`), this file and the docs honest
-  about what actually works: YouTube and Kick are implemented in the core but their
-  Settings controls are deliberately disabled behind a "Coming soon" fieldset
-  pending a Google-OAuth and Kick/Cloudflare re-check. Re-enabling them is a
+  about what actually works: YouTube and Kick are implemented in the core but are
+  deliberately not registered in `AppState::load`'s `providers` vec, so they get
+  no dashboard section, no polling and no Settings controls. That stays until the
+  Google-OAuth and Kick/Cloudflare questions are settled; bringing one back is a
   tested change, not a CSS edit.
 - Don't invent features or file scaffolding the task doesn't need; match the
   surrounding code, comments and comment density.

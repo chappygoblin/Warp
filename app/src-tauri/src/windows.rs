@@ -1,16 +1,3 @@
-//! Channel windows (spec §3.6). Clicking a dashboard tile opens the channel in
-//! its own OS window (video left, chat right). While any channel window is
-//! open the dashboard mutes itself; the most recently focused channel window is
-//! the one with audio. Closing the last one restores the dashboard.
-//!
-//! The Rust side only tracks which channels are open and which is focused, and
-//! broadcasts that; the mute/restore behaviour lives in the UI, which owns the
-//! persisted per-tile mute state.
-//!
-//! Quick switch (spec §3.4.1): a channel window can change channel in place.
-//! So a window's label (`chan-<n>`) is fixed for its lifetime and is NOT the
-//! channel; `AppState::channel_windows` maps label -> the channel key it shows.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::anyhow;
@@ -21,18 +8,13 @@ use crate::state::AppState;
 pub const EVENT_CHANNELS: &str = "channels:changed";
 pub const EVENT_AUDIO: &str = "channel:audio";
 
-/// Channel-window labels are `chan-1`, `chan-2`, … (capability glob `chan-*`).
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
 fn label_for(key: &str) -> String {
-    // Window labels allow [a-zA-Z0-9-/:_]; keys ("twitch:login") already qualify,
-    // but sanitise defensively.
     let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':') { c } else { '-' }).collect();
     format!("chan-{safe}")
 }
 
-/// Open (or focus) the channel window for `key` = "provider:channel".
-/// If any window is already showing that channel, it is focused instead.
 pub async fn open(app: &AppHandle, key: String, display_name: String) -> anyhow::Result<()> {
     if let Some(label) = window_showing(app, &key, None).await {
         if let Some(w) = app.get_webview_window(&label) {
@@ -75,13 +57,9 @@ pub async fn open(app: &AppHandle, key: String, display_name: String) -> anyhow:
     Ok(())
 }
 
-/// Outcome of a quick switch, sent to the UI as a plain string.
 pub const SWITCHED: &str = "switched";
-/// The channel was already open in another window, which was focused instead.
 pub const FOCUSED_OTHER: &str = "focused";
 
-/// Quick switch: point the channel window `label` at `key` in place.
-/// Playback and chat are torn down / restarted by that window's UI.
 pub async fn switch(app: &AppHandle, label: &str, key: String, display_name: String) -> anyhow::Result<&'static str> {
     if let Some(other) = window_showing(app, &key, Some(label)).await {
         if let Some(w) = app.get_webview_window(&other) {
@@ -101,27 +79,22 @@ pub async fn switch(app: &AppHandle, label: &str, key: String, display_name: Str
         let _ = w.set_title(&format!("{display_name} — Warp"));
     }
     broadcast(app).await;
-    // Re-announce the audio owner under its (possibly new) key so a window
-    // that had the sound keeps it across the switch.
     if let Some(k) = audio {
         let _ = app.emit(EVENT_AUDIO, &k);
     }
     Ok(SWITCHED)
 }
 
-/// Label of a channel window currently showing `key` (other than `except`).
 async fn window_showing(app: &AppHandle, key: &str, except: Option<&str>) -> Option<String> {
     let st = app.state::<AppState>();
     let open = st.channel_windows.lock().await;
     open.iter().find(|(l, k)| k == key && Some(l.as_str()) != except).map(|(l, _)| l.clone())
 }
 
-/// Channel keys of every open channel window (last = audio).
 pub async fn open_keys(app: &AppHandle) -> Vec<String> {
     app.state::<AppState>().channel_windows.lock().await.iter().map(|(_, k)| k.clone()).collect()
 }
 
-/// Open a standalone Redemptions window for a channel (popout).
 pub fn open_redeem(app: &AppHandle, provider: &str, channel: &str, display_name: &str) -> anyhow::Result<()> {
     let label = format!("redeem-{}", label_for(&format!("{provider}:{channel}")).trim_start_matches("chan-"));
     if let Some(w) = app.get_webview_window(&label) {
@@ -139,7 +112,6 @@ pub fn open_redeem(app: &AppHandle, provider: &str, channel: &str, display_name:
     Ok(())
 }
 
-/// Open (or focus) a user-card window for a Twitch login (one window per user).
 pub fn open_user(app: &AppHandle, login: &str, display_name: &str) -> anyhow::Result<()> {
     let label = format!("user-{}", label_for(&format!("twitch:{}", login.to_lowercase())).trim_start_matches("chan-"));
     if let Some(w) = app.get_webview_window(&label) {
@@ -156,7 +128,6 @@ pub fn open_user(app: &AppHandle, login: &str, display_name: &str) -> anyhow::Re
     Ok(())
 }
 
-/// Mark the channel window `label` as focused: it becomes the audio window.
 pub async fn focused(app: &AppHandle, label: &str) {
     let key = {
         let st = app.state::<AppState>();
@@ -178,12 +149,10 @@ async fn closed(app: &AppHandle, label: &str) {
         open.retain(|(l, _)| l != label);
         key
     };
-    // Also drop any chat viewer the window held (for the channel it showed last).
     if let Some(k) = &key {
         app.state::<AppState>().chat.close(k).await;
     }
     broadcast(app).await;
-    // Hand audio to the next most-recent window, if any.
     let next = app.state::<AppState>().channel_windows.lock().await.last().map(|(_, k)| k.clone());
     if let Some(k) = next {
         let _ = app.emit(EVENT_AUDIO, &k);

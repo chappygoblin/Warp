@@ -10,16 +10,11 @@
   import { store } from '../lib/store.svelte';
   import type { ChannelRef, ProviderId } from '../lib/types';
 
-  // A channel window loads the same bundle with ?channel=provider:login&name=…
-  // That is only the channel it opened on: quick switch (§3.4.1) changes it.
   const params = new URLSearchParams(location.search);
   const [p0, l0] = (params.get('channel') ?? '').split(':') as [ProviderId, string];
   let ref = $state<ChannelRef>({ provider: p0, login: l0, displayName: params.get('name') ?? l0 });
   const key = $derived(`${ref.provider}:${ref.login}`);
 
-  // This window owns audio while it is the focused channel window. Kept as the
-  // audio key (not a boolean) so it stays right when the core announces the new
-  // key just before this window applies a quick switch.
   let audioKey = $state<string | null>(null);
   const hasAudio = $derived(audioKey === null || audioKey === key);
   let userMuted = $state(false);
@@ -27,18 +22,12 @@
 
   const canSend = $derived(!!store.snapshot?.providers.find((p) => p.id === ref.provider)?.account);
 
-  // ---------- quick switch ----------
   let status = $state<'idle' | 'loading' | 'playing' | 'error'>('idle');
-  /** Bubble being switched to while the core call is in flight. */
   let pending = $state<string | null>(null);
-  /** Channel we came from, until the new one plays (for "Back to …"). */
   let previous = $state<ChannelRef | null>(null);
   let busy = false;
   let queued: ChannelRef | null = null;
 
-  // Clicks are sent to the core one at a time; a click during a switch replaces
-  // any queued one, so the last click wins and the core and this window always
-  // end up agreeing on the channel.
   async function pick(target: ChannelRef) {
     queued = { provider: target.provider, login: target.login, displayName: target.displayName };
     pending = `${target.provider}:${target.login}`;
@@ -67,8 +56,6 @@
     }
   }
 
-  // Sticky across the player's own retries: shown from the first failure of a
-  // freshly switched-to channel until it plays (or the user switches again).
   let failed = $state(false);
   $effect(() => {
     if (status === 'playing') {
@@ -80,13 +67,12 @@
   let unlisteners: UnlistenFn[] = [];
 
   onMount(async () => {
-    // Live list (bubbles, header) and open windows (bubble rings) for this window.
     try {
       store.snapshot = await api.snapshot();
-    } catch { /* read-only */ }
+    } catch {   }
     try {
       store.channelWindows = await api.channelWindows();
-    } catch { /* ignore */ }
+    } catch {   }
     unlisteners.push(await api.onLive((s) => (store.snapshot = s)));
     unlisteners.push(await api.onChannels((keys) => (store.channelWindows = keys)));
     unlisteners.push(await api.onChannelAudio((k) => (audioKey = k)));
@@ -96,7 +82,6 @@
         if (payload) api.channelFocused().catch(() => {});
       }),
     );
-    // We opened focused; claim audio.
     api.channelFocused().catch(() => {});
     document.title = `${ref.displayName} — Warp`;
   });
@@ -177,7 +162,7 @@
     padding: 24px;
     text-align: center;
     background: rgba(0, 0, 0, 0.72);
-    color: #f3f2f8; /* the video area is black in every theme */
+    color: #f3f2f8;
   }
   .bar {
     display: flex;

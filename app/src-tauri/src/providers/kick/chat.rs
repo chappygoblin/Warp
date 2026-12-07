@@ -1,6 +1,3 @@
-//! Kick chat (read-only) over Pusher WebSocket. Sending needs Kick OAuth,
-//! which isn't wired yet, so the send box is disabled for Kick in the UI.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
@@ -39,7 +36,7 @@ impl Kick {
         let mut backoff = 1u64;
         loop {
             match connect_once(chatroom_id, &mut rx, &emit, &mut warned_send).await {
-                Ok(()) => return, // hub dropped us
+                Ok(()) => return,
                 Err(e) => {
                     tracing::debug!(%slug, "kick chat disconnected: {e:#}");
                     emit(ChatMessage::system("Reconnecting to Kick chat…"));
@@ -98,13 +95,11 @@ fn is_ping(txt: &str) -> bool {
     serde_json::from_str::<Value>(txt).ok().and_then(|v| v["event"].as_str().map(|e| e == "pusher:ping")).unwrap_or(false)
 }
 
-/// Parse a Pusher frame into a chat message, if it is a ChatMessageEvent.
 fn parse_event(txt: &str) -> Option<ChatMessage> {
     let v: Value = serde_json::from_str(txt).ok()?;
     if v["event"].as_str()? != "App\\Events\\ChatMessageEvent" {
         return None;
     }
-    // `data` is a JSON-encoded string.
     let inner: Value = serde_json::from_str(v["data"].as_str()?).ok()?;
     let content = inner["content"].as_str().unwrap_or("").to_string();
     let sender = &inner["sender"];
@@ -141,7 +136,6 @@ fn normalise_badge(t: &str) -> String {
     .to_string()
 }
 
-/// Kick embeds emotes as `[emote:<id>:<name>]` tokens inside the message text.
 fn parse_fragments(content: &str) -> Vec<Fragment> {
     let mut out = Vec::new();
     let mut rest = content;
@@ -151,7 +145,7 @@ fn parse_fragments(content: &str) -> Vec<Fragment> {
         }
         let after = &rest[start + 7..];
         if let Some(end) = after.find(']') {
-            let token = &after[..end]; // "<id>:<name>"
+            let token = &after[..end];
             if let Some((id, name)) = token.split_once(':') {
                 out.push(Fragment::Emote { text: name.to_string(), url: format!("{EMOTE_CDN}/{id}/fullsize") });
             }

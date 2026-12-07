@@ -1,13 +1,3 @@
-//! Warp (formerly MultiStream) — Rust core.
-//!
-//! Layout:
-//! - `providers/` — one module per streaming service behind the `Provider` trait.
-//! - `poller`     — background live-detection loop, pushes `live:update` events.
-//! - `hls`        — `hls://` custom protocol: proxies + rewrites HLS playlists so the
-//!   UI's own <video> element plays streams natively (no embeds).
-//! - `commands`   — the entire UI -> core API surface (keep it narrow).
-//! - `settings` / `secrets` — JSON settings file + Windows Credential Manager tokens.
-
 mod app_ids;
 mod chat;
 mod chatmsg;
@@ -51,13 +41,11 @@ pub fn run() {
             app.manage(st);
             app.manage(updater::Updater::default());
             tray::build(&handle)?;
-            // Start minimised to tray when launched at login.
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
                 }
             }
-            // Keep the Twitch viewer session (rewards + ad-free playback) alive.
             {
                 let st = handle.state::<state::AppState>();
                 st.twitch.points.set_app(handle.clone());
@@ -70,11 +58,11 @@ pub fn run() {
                 });
             }
             updater::spawn(handle.clone());
+            providers::twitch::points::spawn_bonus(handle.clone());
             poller::spawn(handle);
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window hides it to the tray instead of quitting.
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -107,6 +95,7 @@ pub fn run() {
             commands::redeem_reward,
             commands::open_redeem,
             commands::points_status,
+            commands::bonus_claimed,
             commands::twitch_web_status,
             commands::twitch_web_set,
             commands::twitch_web_login,

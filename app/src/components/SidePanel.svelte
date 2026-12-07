@@ -8,8 +8,6 @@
   import { compact, store } from '../lib/store.svelte';
   import type { ChannelRef } from '../lib/types';
 
-  // `showPopout`: in the dashboard drawer (offers "open window" and popping the
-  // Redemptions panel out). A channel window or popout passes false.
   let {
     channel,
     canSend = false,
@@ -35,7 +33,6 @@
     api.openChannel(channel.provider, channel.login, channel.displayName).catch((e) => console.warn(e));
   }
 
-  // Arrow keys move between tabs (WAI-ARIA tabs pattern).
   function onTabKey(e: KeyboardEvent) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
@@ -93,8 +90,6 @@
 
   <div class="content" id="tabpanel" role="tabpanel" aria-labelledby="tab-{tab}">
     {#key key}
-      <!-- Chat stays mounted (connected, history kept) while another tab is
-           showing; it's only hidden. Redeem/Info reload when opened. -->
       <div class="pane" hidden={tab !== 'chat'}>
         <Chat {channel} {canSend} active={tab === 'chat'} />
       </div>

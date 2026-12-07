@@ -7,7 +7,7 @@ service (Twitch, YouTube, Kick, …). Video is played natively by the app (hls.j
 its own `<video>`, feeding off a locked-down `hls://` proxy) — no embeds, no
 iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: v0.2.0 — all eight build phases shipped
+## Status: v0.3.0 — all eight build phases shipped
 
 | Works now | Notes |
 |---|---|
@@ -19,20 +19,22 @@ iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 | Native chat: drawer + per-window | Twitch IRC, YouTube liveChat, Kick (read-only); replies, @mentions, emotes |
 | Optional 7TV emotes | Off by default; loads 7TV sets for the channel when enabled |
 | Twitch channel-point redemptions | Separately linked viewer session, user-initiated only, 3 s undo |
-| Ad-free on your subs | One-time twitch.tv sign-in window; Twitch only exempts a real web session |
+| Twitch bonus chest | Opt-in auto-claim for every live channel (muted/background too), session count in Settings |
+| Ad-free on your subs | One-time twitch.tv sign-in window, captured as part of Connect; Twitch only exempts a real web session |
 | Twitch user card | Click a name in chat: profile, followers, past streams, schedule grid |
 | Stream summary panel | Uptime, viewers, chat/min, top emotes, title/category history, streamer calendar |
 | Go-live alerts for favourites | Desktop notification only on the live edge |
 | System tray + start with Windows | Closing the window hides to tray; quit from the tray icon |
-| Themes, low-latency toggle, background update download | Midnight / Nebula / Slate, plus automatic Pebble in Windows light mode |
+| Themes, low-latency toggle, background update download | Midnight / Nebula / Slate, plus automatic Pebble in Windows light mode; optional dev channel |
 
 New live channels appear in their section automatically, muted. A collapsed
 section plays nothing.
 
-**YouTube and Kick** are implemented in the core but their controls in Settings
-are still behind a disabled "Coming soon" fieldset, pending a re-check of Google
-OAuth setup and Kick's Cloudflare behaviour. Kick uses a manual channel list (it
-has no followed-list API here) and read-only chat.
+**YouTube and Kick** are implemented in the core but are not part of the app
+right now: neither is registered as a dashboard section and Settings has no
+controls for them, pending a decision and a re-check of Google OAuth setup and
+Kick's Cloudflare behaviour. Kick would use a manual channel list (it has no
+followed-list API here) and read-only chat.
 
 ## One-time setup (Windows)
 
@@ -51,16 +53,16 @@ npm run app:dev        # first run compiles the Rust core: a few minutes
 ```
 
 Then open **Settings** (gear, or Ctrl+,) and click **Connect Twitch** — that one
-click does the OAuth sign-in, the rewards device-code link, and the twitch.tv
-sign-in window used for ad-free viewing on your subs. Anything that fails stays
-retryable on its own row.
+click opens a single Twitch sign-in window that both authorizes the app and
+captures the twitch.tv session used for ad-free viewing on your subs, then links
+rewards. Anything that fails stays retryable on its own row.
 
 Close the old Electron app first: both use port 47822 for sign-in.
 
 ## Build an installer
 
 ```powershell
-npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.2.0_x64-setup.exe
+npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.0_x64-setup.exe
 ```
 
 `npm run app:build` deliberately does **not** create updater artifacts, so it
@@ -115,6 +117,13 @@ signature-verifies a newer release in the background, and only installs when the
 user clicks **Restart to update**. It is driven entirely from Rust, so no webview
 capability is involved.
 
+There are two channels. **Stable** is `releases/latest`, so GitHub's own rule
+skips drafts and pre-releases. **Dev** is opt-in under **Settings → Dev
+versions** (`dev_updates` in `settings.json`): it reads
+`releases/download/dev/latest.json`, the rolling prerelease tagged `dev`, so
+turning it on never affects anyone who leaves it off. Switching channels drops
+any download from the other channel.
+
 It cannot work yet: `tauri.conf.json` still has the placeholders
 `"pubkey": "REPLACE_WITH_CONTENTS_OF_warp.key.pub"` and
 `"endpoints": ["https://github.com/OWNER/REPO/releases/latest/download/latest.json"]`.
@@ -130,6 +139,9 @@ To turn it on:
 4. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
    `package.json`, tag `v<version>`, push the tag, then **publish** the draft
    release (installed copies only see published releases).
+5. To ship a dev build, bump the version and run the Release workflow by hand
+   (Actions → Release → Run workflow). It replaces the prerelease tagged `dev`
+   and publishes its `latest.json`; opt-in copies pick it up on the next check.
 
 ## Twitch app
 

@@ -2,7 +2,6 @@
   import SidePanel from './SidePanel.svelte';
   import { store } from '../lib/store.svelte';
 
-  // Can the signed-in user send in the selected channel's chat?
   const canSend = $derived.by(() => {
     const sel = store.selected;
     if (!sel) return false;
@@ -11,8 +10,7 @@
   });
 </script>
 
-<!-- Floating Liquid Glass panel, inset from the window edge. Toggle: the chat
-     button in the top bar, or Ctrl+B. -->
+
 {#if store.drawerOpen}
   <aside class="drawer glass" aria-label="Chat and redemptions">
     {#if store.selected}

@@ -15,8 +15,6 @@
     setTimeout(() => (refreshing = false), 1200);
   }
 
-  // Dashboard shortcuts. F5 is taken over so it refreshes live status instead
-  // of reloading the webview.
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
@@ -41,14 +39,11 @@
     }
   }
 
-  // Service pills: All, then one per provider that is available.
   const pills = $derived([
     { id: 'all' as const, label: 'All', count: store.liveCount },
     ...(store.snapshot?.providers ?? []).filter((p) => p.available).map((p) => ({ id: p.id, label: p.name, count: p.live.length })),
   ]);
 
-  // Publish the bar's height so the floating drawer sits right under it at any
-  // text size or window scale.
   $effect(() => {
     if (!bar) return;
     const ro = new ResizeObserver(() => {
@@ -62,7 +57,6 @@
 <svelte:window onkeydown={onKey} />
 
 <header class="bar" bind:this={bar}>
-  <!-- A few stars behind the floating controls: decoration only. -->
   <div class="stars" aria-hidden="true">
     <svg class="s1" viewBox="0 0 24 24"><path d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z" /></svg>
     <svg class="s2" viewBox="0 0 24 24"><path d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z" /></svg>
@@ -120,8 +114,6 @@
 </header>
 
 <style>
-  /* Sticky, with a scroll-edge fade instead of a solid band: tiles dissolve
-     under the floating controls rather than colliding with them. */
   .bar {
     position: sticky;
     top: 0;

@@ -1,7 +1,3 @@
-//! YouTube live chat via the official Data API (liveChatMessages). Polling,
-//! so it runs only while the channel is selected/open (quota: list = 5 units,
-//! insert = 20). Driven by `YouTube::run_chat`.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
@@ -11,7 +7,6 @@ use tokio::sync::mpsc;
 use super::YouTube;
 use crate::chatmsg::ChatMessage;
 
-/// Resolve the active liveChatId for a video.
 async fn live_chat_id(yt: &YouTube, token: &str, video_id: &str) -> anyhow::Result<String> {
     let v: serde_json::Value = yt
         .http
@@ -44,8 +39,6 @@ fn badges(author: &serde_json::Value) -> Vec<String> {
 }
 
 impl YouTube {
-    /// Full chat loop for one channel: resolve chat id, poll messages, send on
-    /// request. Runs until the receiver closes (hub dropped the connection).
     pub async fn run_chat(
         &self,
         app: AppHandle,
@@ -79,7 +72,6 @@ impl YouTube {
         let mut page = String::new();
         let mut first = true;
         loop {
-            // Drain any outgoing sends first.
             while let Ok(text) = rx.try_recv() {
                 if let Err(e) = self.send_message(&chat_id, &text).await {
                     emit(ChatMessage::system(format!("Could not send: {e:#}")));
@@ -96,13 +88,11 @@ impl YouTube {
             match self.poll_once(&token, &chat_id, &page).await {
                 Ok((msgs, next, wait_ms)) => {
                     page = next;
-                    // Skip dumping the whole backlog on first connect.
                     let start = if first { msgs.len().saturating_sub(20) } else { 0 };
                     for m in &msgs[start..] {
                         emit(m.clone());
                     }
                     first = false;
-                    // Wait for the API's suggested interval or an outgoing send.
                     let wait = Duration::from_millis(wait_ms.clamp(2000, 15000));
                     tokio::select! {
                         _ = tokio::time::sleep(wait) => {}
