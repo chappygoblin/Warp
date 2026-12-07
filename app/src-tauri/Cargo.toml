@@ -2,7 +2,7 @@
 name = "warp-app"
 version = "0.3.0"
 description = "Warp: a single pane of glass for Twitch, YouTube and Kick live streams"
-authors = ["Cody Browning"]
+authors = ["Chappy Goblin"]
 edition = "2021"
 rust-version = "1.80"
 
