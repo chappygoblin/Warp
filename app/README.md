@@ -7,7 +7,7 @@ service (Twitch, YouTube, Kick, …). Video is played natively by the app (hls.j
 its own `<video>`, feeding off a locked-down `hls://` proxy) — no embeds, no
 iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: v0.3.0 — all eight build phases shipped
+## Status: v0.3.1 — all eight build phases shipped
 
 | Works now | Notes |
 |---|---|
@@ -62,7 +62,7 @@ Close the old Electron app first: both use port 47822 for sign-in.
 ## Build an installer
 
 ```powershell
-npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.0_x64-setup.exe
+npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.1_x64-setup.exe
 ```
 
 `npm run app:build` deliberately does **not** create updater artifacts, so it
