@@ -34,6 +34,7 @@ pub struct SettingsView {
     seventv_emotes: bool,
     dev_updates: bool,
     auto_claim_bonus: bool,
+    close_to_tray: bool,
 }
 
 #[tauri::command]
@@ -49,6 +50,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> CmdResult<SettingsView>
         seventv_emotes: s.seventv_emotes,
         dev_updates: s.dev_updates,
         auto_claim_bonus: s.auto_claim_bonus,
+        close_to_tray: s.close_to_tray,
     })
 }
 
@@ -63,6 +65,7 @@ pub struct SettingsInput {
     seventv_emotes: Option<bool>,
     dev_updates: Option<bool>,
     auto_claim_bonus: Option<bool>,
+    close_to_tray: Option<bool>,
 }
 
 #[tauri::command]
@@ -81,6 +84,9 @@ pub async fn save_settings(state: State<'_, AppState>, settings: SettingsInput) 
         }
         if let Some(v) = settings.auto_claim_bonus {
             s.auto_claim_bonus = v;
+        }
+        if let Some(v) = settings.close_to_tray {
+            s.close_to_tray = v;
         }
         s.kick_channels = settings.kick_channels.into_iter().map(|x| x.trim().trim_start_matches('@').to_lowercase()).filter(|x| !x.is_empty()).collect();
     }

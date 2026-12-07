@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import ServiceIcon from './ServiceIcon.svelte';
-  import { CHAT_TINTS, THEMES, theme } from '../lib/theme.svelte';
+  import { CHAT_TINTS, MODES, THEMES, theme } from '../lib/theme.svelte';
   import { glide } from '../lib/glide';
   import { prefs } from '../lib/prefs.svelte';
   import { api } from '../lib/api';
@@ -17,10 +17,13 @@
   let seventv = $state(false);
   let devUpdates = $state(false);
   let autoClaim = $state(false);
+  let closeToTray = $state(true);
   let autostart = $state(false);
   let busy = $state(false);
   let msg = $state('');
   let msgErr = $state(false);
+  let appearanceOpen = $state(false);
+  let generalOpen = $state(false);
 
   let upd = $state<UpdateStatus | null>(null);
   let updBusy = $state(false);
@@ -86,6 +89,7 @@
       seventvEmotes: seventv,
       devUpdates,
       autoClaimBonus: autoClaim,
+      closeToTray,
     };
   }
 
@@ -129,6 +133,7 @@
     seventv = s.seventvEmotes;
     devUpdates = s.devUpdates;
     autoClaim = s.autoClaimBonus;
+    closeToTray = s.closeToTray;
     pointsLogin = await api.pointsStatus().catch(() => null);
     web = await api.twitchWebStatus().catch(() => null);
     autostart = await api.autostartEnabled().catch(() => false);
@@ -227,14 +232,28 @@
     midnight: ['#07080c', '#12131a', '#c9b0ff', '#7ff0d2'],
     nebula: ['#160c33', '#21164a', '#dcbcff', '#8ff5dc'],
     slate: ['#1b202c', '#262c3a', '#78b4ff', '#ffb45e'],
+    ember: ['#0f0b0b', '#1a1414', '#ff7f6e', '#ffd166'],
+    reef: ['#0a1219', '#12202b', '#5cd6f0', '#ff9d7a'],
+    grove: ['#0b120b', '#142014', '#b6e86b', '#ffe066'],
+    dusk: ['#150a10', '#221019', '#ff6f8f', '#ffbb9a'],
+    pebble: ['#d5d4cb', '#121318', '#4b2ed6', '#2fd6a8'],
+    daybreak: ['#efe6d6', '#fdf8ee', '#a9501c', '#147a63'],
+    frost: ['#e6ebf1', '#fcfdff', '#1f6fb2', '#0d7d68'],
+    meadow: ['#e2e8d8', '#fbfdf6', '#2f6b2c', '#8a5300'],
+    blossom: ['#f1e0e4', '#fffafb', '#9c2a6e', '#0d6f8c'],
+    harbor: ['#dfe6ea', '#fbfdfe', '#0f5f6e', '#a5431b'],
+    graphite: ['#e4e3df', '#fcfbf9', '#2b2b33', '#6b3fa0'],
   };
+
+  const mode = $derived(theme.mode);
+  const modeThemes = $derived(THEMES.filter((t) => t.mode === mode));
 
   function onThemeKey(e: KeyboardEvent) {
     if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();
-    const i = THEMES.findIndex((x) => x.id === theme.current);
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : THEMES.length - 1;
-    const next = THEMES[(i + step) % THEMES.length];
+    const i = modeThemes.findIndex((x) => x.id === theme.current);
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : modeThemes.length - 1;
+    const next = modeThemes[(i + step) % modeThemes.length];
     theme.set(next.id);
     document.getElementById(`theme-${next.id}`)?.focus();
   }
@@ -280,32 +299,55 @@
 
     {#if s}
       <section>
-        <h3>Appearance</h3>
-        <div class="group pad">
-          <div class="themes" role="radiogroup" aria-label="Theme" tabindex="-1" onkeydown={onThemeKey}>
-            {#each THEMES as t (t.id)}
+        <h3 class="sec">
+          <button class="disclose" aria-expanded={appearanceOpen} aria-controls="appearance-body" onclick={() => (appearanceOpen = !appearanceOpen)}>
+            <span>Appearance</span>
+            <span class="chev" class:closed={!appearanceOpen} aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </span>
+          </button>
+        </h3>
+        {#if appearanceOpen}
+        <div class="group pad" id="appearance-body">
+          <div class="mode-row">
+            <div class="grow">
+              <div class="label" id="mode-label">Color mode</div>
+              <div class="sub">Each mode keeps its own list of themes.</div>
+            </div>
+            <div class="segmented mode" role="radiogroup" aria-labelledby="mode-label" use:glide>
+              <span class="glide-pill" aria-hidden="true"></span>
+              {#each MODES as m (m.id)}
+                <button role="radio" aria-checked={mode === m.id} onclick={() => theme.setMode(m.id)}>{m.label}</button>
+              {/each}
+            </div>
+          </div>
+          <div class="themes" role="radiogroup" aria-label="{mode === 'dark' ? 'Dark' : 'Light'} themes" tabindex="-1" onkeydown={onThemeKey}>
+            {#each modeThemes as t (t.id)}
               {@const pv = PREVIEW[t.id]}
               <button
                 id="theme-{t.id}"
-                class="swatch"
+                class="theme-row"
                 role="radio"
                 aria-checked={theme.current === t.id}
                 tabindex={theme.current === t.id ? 0 : -1}
                 onclick={() => theme.set(t.id)}
               >
                 <span class="pv" style:background={pv[0]} aria-hidden="true">
-                  <span style:background={pv[1]} style:box-shadow="0 0 0 1.5px {pv[3]}"></span>
-                  <span style:background={pv[2]}></span>
+                  <span class="pv-card" style:background={pv[1]}>
+                    <i style:background={pv[2]}></i>
+                    <i style:background={pv[3]}></i>
+                  </span>
                 </span>
-                <span class="sw-name">{t.name}</span>
-                <span class="sw-note">{t.note}</span>
+                <span class="tx">
+                  <span class="sw-name">{t.name}</span>
+                  <span class="sw-note">{t.note}</span>
+                </span>
+                <span class="tick" aria-hidden="true">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.2 3.2L13 5" /></svg>
+                </span>
               </button>
             {/each}
           </div>
-          <p class="note">
-            <span class="pebble" aria-hidden="true"><i></i></span>
-            <span>When Windows is in light mode, Warp switches to <b>Pebble</b>, its light theme.</span>
-          </p>
           <div class="tint-row">
             <div class="grow">
               <div class="label" id="tint-label">Chat bubbles</div>
@@ -319,6 +361,7 @@
             </div>
           </div>
         </div>
+        {/if}
       </section>
 
       <section>
@@ -395,8 +438,16 @@
       </section>
 
       <section>
-        <h3>General</h3>
-        <div class="group">
+        <h3 class="sec">
+          <button class="disclose" aria-expanded={generalOpen} aria-controls="general-body" onclick={() => (generalOpen = !generalOpen)}>
+            <span>General</span>
+            <span class="chev" class:closed={!generalOpen} aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </span>
+          </button>
+        </h3>
+        {#if generalOpen}
+        <div class="group" id="general-body">
           <div class="row">
             <div class="grow"><div class="label" id="poll-label">Check for live channels</div></div>
             <div class="stepper" role="group" aria-labelledby="poll-label">
@@ -446,15 +497,17 @@
           </div>
           <div class="row">
             <div class="grow">
-              <div class="label">Closing the window</div>
-              <div class="sub">Warp keeps running in the tray; quit from the tray icon</div>
+              <div class="label" id="close-label">Closing the window</div>
+              <div class="sub">{closeToTray ? 'Keeps Warp running in the tray; quit from the tray icon' : 'Quits Warp'}</div>
             </div>
+            <button class="switch" role="switch" aria-checked={closeToTray} aria-labelledby="close-label" onclick={() => (closeToTray = !closeToTray)}><span></span></button>
           </div>
           <div class="row">
             <div class="grow"><div class="label">Keyboard shortcuts</div></div>
             <div class="keys"><kbd>F5</kbd><kbd>Ctrl+F</kbd><kbd>Ctrl+B</kbd><kbd>Ctrl+Shift+M</kbd><kbd>Ctrl+,</kbd></div>
           </div>
         </div>
+        {/if}
       </section>
     {/if}
   </div>
@@ -531,6 +584,37 @@
     font-weight: 700;
     color: var(--dim);
   }
+  h3.sec {
+    margin: 0 0 0 2px;
+  }
+  .disclose {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font: 700 13px var(--font);
+    color: var(--dim);
+    cursor: pointer;
+  }
+  .disclose:hover {
+    background: var(--well);
+    color: var(--text);
+  }
+  .disclose:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .chev {
+    display: grid;
+    place-items: center;
+    transition: transform 0.18s ease;
+  }
+  .chev.closed {
+    transform: rotate(-90deg);
+  }
   .group {
     border-radius: 22px;
     background: var(--inner);
@@ -594,44 +678,99 @@
     color: var(--warn);
   }
 
-  .themes {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+  .mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
   }
-  .swatch {
+  .mode > button {
+    flex: none;
+    height: 34px;
+    padding: 0 18px;
+    font-size: 13px;
+  }
+  .mode > button[aria-checked='true'] {
+    color: var(--text);
+  }
+  .themes {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 10px;
-    border-radius: 18px;
+    gap: 8px;
+  }
+  .theme-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 9px 12px 9px 9px;
+    border-radius: 16px;
     border: 1px solid var(--line);
     background: transparent;
     color: var(--text);
     text-align: left;
-    transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.34, 1.36, 0.64, 1);
+    transition: border-color 0.2s ease, background 0.2s ease;
   }
-  .swatch[aria-checked='true'] {
-    transform: translateY(-2px);
+  .theme-row:hover {
+    background: var(--well);
+  }
+  .theme-row[aria-checked='true'] {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+    background: var(--accent-weak);
   }
   .pv {
-    width: 100%;
-    height: 58px;
+    width: 66px;
+    height: 42px;
+    flex: none;
     display: flex;
-    gap: 6px;
-    align-items: flex-end;
-    padding: 9px;
-    margin-bottom: 4px;
-    border-radius: 12px;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   }
-  .pv span {
+  .pv-card {
+    width: 46px;
+    height: 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 7px;
+    border-radius: 6px;
+  }
+  .pv-card i {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+  }
+  .pv-card i:last-child {
+    width: 60%;
+  }
+  .tx {
     flex: 1;
-    height: 26px;
-    border-radius: 8px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .tick {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    color: transparent;
+    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  }
+  .theme-row[aria-checked='true'] .tick {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .sw-name {
     font-size: 14px;
@@ -660,31 +799,6 @@
   .tint > button[aria-checked='true'] {
     color: var(--text);
   }
-  .note {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 12px 2px 0;
-    font-size: 13px;
-    color: var(--dim);
-  }
-  .pebble {
-    width: 34px;
-    height: 24px;
-    flex: none;
-    display: grid;
-    place-items: end center;
-    padding: 4px;
-    border-radius: 8px;
-    background: #d5d4cb;
-  }
-  .pebble i {
-    width: 14px;
-    height: 10px;
-    border-radius: 4px;
-    background: #121318;
-  }
-
   .stepper {
     display: flex;
     align-items: center;
@@ -754,9 +868,5 @@
     font: 600 12px var(--font);
     color: var(--dim);
   }
-  @media (max-width: 560px) {
-    .themes {
-      grid-template-columns: 1fr;
-    }
-  }
+  
 </style>

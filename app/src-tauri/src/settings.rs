@@ -15,6 +15,7 @@ pub struct Settings {
     pub seventv_emotes: bool,
     pub dev_updates: bool,
     pub auto_claim_bonus: bool,
+    pub close_to_tray: bool,
     pub ui: serde_json::Value,
 }
 
@@ -31,6 +32,7 @@ impl Default for Settings {
             seventv_emotes: false,
             dev_updates: false,
             auto_claim_bonus: false,
+            close_to_tray: true,
             ui: serde_json::Value::Null,
         }
     }
