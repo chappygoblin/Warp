@@ -65,8 +65,18 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
+                    // Hold the close, then follow the setting: hide to the tray or quit.
                     api.prevent_close();
-                    let _ = window.hide();
+                    let app = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if app.state::<state::AppState>().settings.read().await.close_to_tray {
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.hide();
+                            }
+                        } else {
+                            app.exit(0);
+                        }
+                    });
                 }
             }
         })

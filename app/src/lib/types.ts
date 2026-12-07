@@ -44,6 +44,7 @@ export interface SettingsView {
   seventvEmotes: boolean;
   devUpdates: boolean;
   autoClaimBonus: boolean;
+  closeToTray: boolean;
 }
 
 export interface UiPrefs {

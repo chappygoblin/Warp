@@ -4,7 +4,7 @@ Warp (formerly MultiStream) is a **Windows desktop app for watching many live
 streams at once** in a single dashboard with a section per service. It is
 Tauri 2 (Rust core) + Svelte 5 + hls.js, and video is played by the app itself
 through an `hls://` proxy — **no embeds, no iframes, no third-party pages**.
-Version 0.3.1; all eight build phases are shipped.
+Version 0.3.2; all eight build phases are shipped.
 
 - **The app is `app/`.** The Electron v1 app (`src/` at the repo root,
   `package.json`, `electron-builder.yml`) was deleted when v2 shipped. Do not
@@ -62,6 +62,7 @@ app/
     settings.rs           settings.json (non-secret)      secrets.rs  Credential Manager
     summary.rs            7TV: seventv.rs                updater.rs  tray.rs
     app_ids.rs            built-in Twitch Client ID      logging.rs  daily log files
+  src-tauri/installer-hooks.nsh         NSIS PREUNINSTALL: clears Credential Manager
   src-tauri/capabilities/default.json   window globs + permitted plugin commands
 ```
 
@@ -119,7 +120,9 @@ dashboard; `?channel=provider:login&name=…` = channel window;
 - **Tokens never touch disk in plaintext.** `secrets.rs` stores them in Windows
   Credential Manager as `Warp/twitch`, `Warp/twitch-points`, `Warp/twitch-web`,
   `Warp/youtube`; entries from the old `MultiStream` service are moved across on
-  first read. Never log a token, never commit one, never add it to
+  first read. The NSIS pre-uninstall hook (`installer-hooks.nsh`, wired through
+  `bundle.windows.nsis.installerHooks`) deletes those entries, because the
+  Credential Manager outlives the install folder. Never log a token, never commit one, never add it to
   `settings.json` (`settings.rs` is for non-secret config only). `.gitignore`
   covers `*.key`, `.env`, `node_modules/`, `dist/`, `src-tauri/target/`.
 - `settings.json` may carry `twitch_client_id` to point a build at a different
@@ -145,7 +148,8 @@ dashboard; `?channel=provider:login&name=…` = channel window;
   its `ui` blob; theme, low-latency, chat tint and chatter history live in the
   WebView's localStorage (`warp.theme`, `warp.chatTint`, `warp.lowLatency`,
   `warp.bubbles.collapsed`, `warp.chatters.<key>`) and are synced between windows
-  with `storage` events.
+  with `storage` events. `close_to_tray` (default on) decides what the dashboard's
+  close button does: hide to the tray or quit the app.
 - Logs: `%LOCALAPPDATA%\com.chappy.warp\logs\warp.<date>.log`, 7 days, `info` by
   default with `warp_lib=debug` (override with `RUST_LOG`).
 - Ports: **47822** Twitch OAuth loopback (fixed, shared with the old Electron app —
@@ -162,10 +166,14 @@ dashboard; `?channel=provider:login&name=…` = channel window;
   off the blurred layer.
 - Colour roles are semantic: `--accent` = things you do, `--signal` = sound. Don't
   paint selection in `--signal`.
-- Themes are Midnight / Nebula / Slate (`html[data-theme]`); Pebble is automatic
-  when Windows is in light mode, so there is no in-app light/dark switch. Honour
-  `prefers-reduced-motion`, `prefers-reduced-transparency` and `prefers-contrast`,
-  which `styles.css` already handles.
+- Themes come in two lists behind Settings' Dark/Light toggle: dark (Midnight,
+  Nebula, Slate, Ember, Reef, Grove, Dusk) and light (Pebble, Daybreak, Frost,
+  Meadow, Blossom, Harbor, Graphite).
+  The choice is `html[data-theme]`, the selected theme's mode is mirrored on
+  `html[data-mode]` for light-only CSS, and a first launch with no saved choice
+  follows Windows' `prefers-color-scheme`. Honour `prefers-reduced-motion`,
+  `prefers-reduced-transparency` and `prefers-contrast`, which `styles.css`
+  already handles.
 - Accessibility is part of the design, not a pass at the end: real focus
   management in dialogs, ARIA tab/radiogroup/combobox patterns, keyboard
   alternatives for every pointer action, and status never carried by colour alone

@@ -355,10 +355,8 @@
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  @media (prefers-color-scheme: light) {
-    .who {
-      color: color-mix(in oklab, var(--c, var(--accent)) 55%, black);
-    }
+  :global(html[data-mode='light']) .who {
+    color: color-mix(in oklab, var(--c, var(--accent)) 55%, black);
   }
   .colon {
     margin-right: 4px;
