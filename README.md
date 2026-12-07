@@ -5,7 +5,7 @@ This application is an attempt to solve the fragmentation of several streaming p
 
 ## Installation
 
-Find the current release of Warp in the "Releases" tab and download the "Warp_0.3.0_x64-setup.exe". This is a guided installer and the app will be available to use very soon after installation. 
+Find the current release of Warp in the "Releases" tab and download the "Warp_0.3.1_x64-setup.exe". This is a guided installer and the app will be available to use very soon after installation. 
 
 You may also leverage the source code and install though the terminal. (Node, Rust, and Tauri required)
 

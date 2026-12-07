@@ -193,9 +193,11 @@ mutable.
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and passes
   `--config src-tauri/tauri.release.conf.json` so `createUpdaterArtifacts` is only
   enabled in CI — a local `npm run app:build` must never require the private key.
-- **Not live yet:** `tauri.conf.json` still has placeholder `plugins.updater.pubkey`
-  and an `OWNER/REPO` endpoint. Until both are real, "Check for updates" fails
-  with a logged error; don't paper over it.
+- The updater is live: `plugins.updater.pubkey` is the minisign key whose private
+  half is the `TAURI_SIGNING_PRIVATE_KEY` secret, and `endpoints` points at
+  `chappygoblin/Warp`. A stable build only reaches installed copies once its
+  draft is published; nothing ever downgrades, so turning Dev versions off keeps
+  the installed build and only changes which channel is checked from then on.
 - Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` **and**
   `package.json`, then tag `v<version>`; the workflow rejects a mismatch. Draft
   releases are invisible to installed copies until published.
