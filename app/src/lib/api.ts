@@ -65,6 +65,8 @@ export const api = {
   setAutostart: (enabled: boolean) => invoke<void>('set_autostart', { enabled }),
   autostartEnabled: () => invoke<boolean>('autostart_enabled'),
   openExternal: (url: string) => invoke<void>('open_url', { url }),
+  openFeedback: (kind: 'bug' | 'feature', title: string, body: string) =>
+    invoke<string>('open_feedback', { kind, title, body }),
 
   updateStatus: () => invoke<UpdateStatus>('update_status'),
   updateCheck: () => invoke<UpdateStatus>('update_check'),

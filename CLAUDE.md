@@ -4,7 +4,7 @@ Warp (formerly MultiStream) is a **Windows desktop app for watching many live
 streams at once** in a single dashboard with a section per service. It is
 Tauri 2 (Rust core) + Svelte 5 + hls.js, and video is played by the app itself
 through an `hls://` proxy — **no embeds, no iframes, no third-party pages**.
-Version 0.3.2; all eight build phases are shipped.
+Version 0.3.3; all eight build phases are shipped.
 
 - **The app is `app/`.** The Electron v1 app (`src/` at the repo root,
   `package.json`, `electron-builder.yml`) was deleted when v2 shipped. Do not
@@ -21,6 +21,7 @@ npm install
 npm run app:dev      # tauri dev: Vite on 127.0.0.1:5173 + the Rust core
 npm run check        # svelte-check (UI types)
 npm run app:build    # NSIS installer -> src-tauri\target\release\bundle\nsis\
+npm run points:diag -- <login> [--claim]   # bonus-chest probe (see CHANGES_17)
 
 cd src-tauri
 cargo test           # 21 unit tests, all parsing-heavy code
@@ -60,7 +61,8 @@ app/
     chat.rs               ref-counted chat connections per channel
     windows.rs            channel / redeem-popout / user-card windows, audio ownership
     settings.rs           settings.json (non-secret)      secrets.rs  Credential Manager
-    summary.rs            7TV: seventv.rs                updater.rs  tray.rs
+    summary.rs            feedback.rs (pre-filled GitHub   seventv.rs  updater.rs  tray.rs
+                          issue links for Settings)
     app_ids.rs            built-in Twitch Client ID      logging.rs  daily log files
   src-tauri/installer-hooks.nsh         NSIS PREUNINSTALL: clears Credential Manager
   src-tauri/capabilities/default.json   window globs + permitted plugin commands
@@ -135,7 +137,9 @@ dashboard; `?channel=provider:login&name=…` = channel window;
   Playback token order is web session -> TV session -> anonymous, and every
   fallback is logged at warn. `points.rs` does user-initiated redemptions plus
   the opt-in bonus-chest auto-claim (`auto_claim_bonus`, off by default); watch
-  time is never simulated, only chests Twitch already offers are claimed.
+  time is never simulated, so a chest only exists if Twitch already offers one —
+  and because nothing here reports watch minutes, Twitch rarely does (see
+  `docs/CHANGES_17.md`).
 - YouTube live detection scrapes the channel `/live` page **on purpose**: it
   costs no API quota. Only chat and subscriptions use the Data API.
 - Any new hosted webview or navigation needs its hosts added to a nav guard, not

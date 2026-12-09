@@ -2,6 +2,8 @@ mod app_ids;
 mod chat;
 mod chatmsg;
 mod commands;
+pub mod diag;
+mod feedback;
 mod hls;
 mod logging;
 mod poller;
@@ -113,6 +115,7 @@ pub fn run() {
             commands::user_card,
             commands::open_user,
             commands::open_url,
+            commands::open_feedback,
             commands::youtube_login,
             commands::youtube_logout,
             commands::stream_summary,

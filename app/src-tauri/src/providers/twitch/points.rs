@@ -87,6 +87,29 @@ pub struct RewardList {
     pub linked: bool,
 }
 
+/// One-shot view of a channel's points state, for `cargo run --bin points-diag`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BonusProbe {
+    pub login: String,
+    pub channel_id: Option<String>,
+    pub balance: Option<u64>,
+    pub available_claim: Option<String>,
+    pub community_points: Value,
+    pub claimed: bool,
+    pub claimed_total: Option<u64>,
+    pub claim_error: Option<String>,
+    pub balance_after: Option<u64>,
+}
+
+fn context_request(login: &str) -> Value {
+    json!({
+        "operationName": "ChannelPointsContext",
+        "variables": { "channelLogin": login },
+        "extensions": { "persistedQuery": { "version": 1, "sha256Hash": HASH_POINTS_CONTEXT } }
+    })
+}
+
 pub struct TwitchPoints {
     http: reqwest::Client,
     auth: RwLock<Option<PointsAuth>>,
@@ -367,12 +390,7 @@ impl TwitchPoints {
     }
 
     pub async fn rewards(&self, login: &str) -> anyhow::Result<RewardList> {
-        let body = json!({
-            "operationName": "ChannelPointsContext",
-            "variables": { "channelLogin": login },
-            "extensions": { "persistedQuery": { "version": 1, "sha256Hash": HASH_POINTS_CONTEXT } }
-        });
-        let v = self.gql(body).await?;
+        let v = self.gql(context_request(login)).await?;
         let ch = &v["data"]["community"]["channel"];
         let channel_id = ch["id"].as_str().ok_or_else(|| anyhow!("no channel data for {login}"))?.to_string();
         let balance = ch["self"]["communityPoints"]["balance"].as_u64();
@@ -431,17 +449,63 @@ impl TwitchPoints {
     }
 
     async fn available_claim(&self, login: &str) -> anyhow::Result<Option<(String, String)>> {
-        let body = json!({
-            "operationName": "ChannelPointsContext",
-            "variables": { "channelLogin": login },
-            "extensions": { "persistedQuery": { "version": 1, "sha256Hash": HASH_POINTS_CONTEXT } }
-        });
-        let v = self.gql(body).await?;
+        let v = self.gql(context_request(login)).await?;
         let ch = &v["data"]["community"]["channel"];
         let Some(channel_id) = ch["id"].as_str() else { return Ok(None) };
         Ok(ch["self"]["communityPoints"]["availableClaim"]["id"]
             .as_str()
             .map(|claim| (channel_id.to_string(), claim.to_string())))
+    }
+
+    /// Claim one chest and bump the session counter. Shared by the sweep and the
+    /// diagnostic so the counter and the dedupe list are exercised identically.
+    async fn claim_and_count(&self, channel_id: &str, claim_id: &str) -> anyhow::Result<u64> {
+        self.claim_bonus(channel_id, claim_id).await?;
+        let total = self.claimed.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut ids = self.claimed_ids.lock().await;
+        ids.push(claim_id.to_string());
+        if ids.len() > 64 {
+            ids.remove(0);
+        }
+        Ok(total)
+    }
+
+    /// Prints everything the sweep decides on, for one channel, without waiting
+    /// for a chest to appear. Read-only unless `claim` is set.
+    pub async fn probe_bonus(&self, login: &str, claim: bool) -> anyhow::Result<BonusProbe> {
+        let v = self.gql(context_request(login)).await?;
+        let ch = &v["data"]["community"]["channel"];
+        let channel_id = ch["id"].as_str().map(str::to_string);
+        let points = ch["self"]["communityPoints"].clone();
+        let available = points["availableClaim"]["id"].as_str().map(str::to_string);
+        let mut out = BonusProbe {
+            login: login.to_string(),
+            channel_id: channel_id.clone(),
+            balance: points["balance"].as_u64(),
+            available_claim: available.clone(),
+            community_points: points,
+            claimed: false,
+            claimed_total: None,
+            claim_error: None,
+            balance_after: None,
+        };
+        if !claim {
+            return Ok(out);
+        }
+        let (Some(claim_id), Some(cid)) = (available, channel_id) else {
+            out.claim_error = Some("Twitch is not offering a chest for this channel".into());
+            return Ok(out);
+        };
+        match self.claim_and_count(&cid, &claim_id).await {
+            Ok(total) => {
+                out.claimed = true;
+                out.claimed_total = Some(total);
+                let v = self.gql(context_request(login)).await?;
+                out.balance_after = v["data"]["community"]["channel"]["self"]["communityPoints"]["balance"].as_u64();
+            }
+            Err(e) => out.claim_error = Some(format!("{e:#}")),
+        }
+        Ok(out)
     }
 
     async fn claim_bonus(&self, channel_id: &str, claim_id: &str) -> anyhow::Result<()> {
@@ -459,16 +523,23 @@ impl TwitchPoints {
 
     async fn sweep_bonus(&self, live: &[String], app: &AppHandle) {
         if self.auth.read().await.is_none() {
+            tracing::debug!("bonus sweep skipped: rewards are not linked");
             return;
         }
+        let mut offered = 0usize;
+        let mut errors = 0usize;
         for (i, login) in live.iter().enumerate() {
             if i > 0 {
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
             let (channel_id, claim_id) = match self.available_claim(login).await {
-                Ok(Some(c)) => c,
+                Ok(Some(c)) => {
+                    offered += 1;
+                    c
+                }
                 Ok(None) => continue,
                 Err(e) => {
+                    errors += 1;
                     tracing::debug!("bonus check failed for {login}: {e:#}");
                     continue;
                 }
@@ -476,22 +547,17 @@ impl TwitchPoints {
             if self.claimed_ids.lock().await.iter().any(|id| id == &claim_id) {
                 continue;
             }
-            match self.claim_bonus(&channel_id, &claim_id).await {
-                Ok(()) => {
-                    let total = self.claimed.fetch_add(1, Ordering::Relaxed) + 1;
-                    {
-                        let mut ids = self.claimed_ids.lock().await;
-                        ids.push(claim_id);
-                        if ids.len() > 64 {
-                            ids.remove(0);
-                        }
-                    }
+            match self.claim_and_count(&channel_id, &claim_id).await {
+                Ok(total) => {
                     tracing::info!(channel = %login, total, "claimed a channel-points bonus");
                     let _ = app.emit(BONUS_EVENT, total);
                 }
                 Err(e) => tracing::debug!("bonus claim failed for {login}: {e:#}"),
             }
         }
+        // Without this the sweep is silent when Twitch never offers a chest,
+        // which reads exactly like a broken feature.
+        tracing::debug!(live = live.len(), offered, errors, "bonus sweep");
     }
 }
 

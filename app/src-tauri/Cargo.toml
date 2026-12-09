@@ -1,10 +1,11 @@
 [package]
 name = "warp-app"
-version = "0.3.2"
+version = "0.3.3"
 description = "Warp: a single pane of glass for Twitch, YouTube and Kick live streams"
 authors = ["Chappy Goblin"]
 edition = "2021"
 rust-version = "1.80"
+default-run = "warp-app"   # points-diag adds a second bin; tauri dev runs `cargo run` with no --bin
 
 [lib]
 name = "warp_lib"

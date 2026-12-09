@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::feedback;
 use crate::hls;
 use crate::poller::EVENT_LIVE;
 use crate::providers::{twitch::auth, Account, ProviderId};
@@ -304,6 +305,18 @@ pub async fn twitch_web_clear(state: State<'_, AppState>) -> CmdResult<()> {
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e2s(anyhow::anyhow!(e)))
+}
+
+/// Open GitHub's New issue form pre-filled with the report. The link is built
+/// here so the UI never assembles URLs, and the returned URL is the one that
+/// was opened.
+#[tauri::command]
+pub async fn open_feedback(app: AppHandle, kind: feedback::Kind, title: String, body: String) -> CmdResult<String> {
+    let version = app.package_info().version.to_string();
+    let url = feedback::issue_url(kind, &title, &body, &version).map_err(e2s)?;
+    app.opener().open_url(url.clone(), None::<&str>).map_err(|e| e2s(anyhow::anyhow!(e)))?;
+    tracing::info!("opened a pre-filled {} issue on {}", kind.label(), feedback::REPO);
+    Ok(url)
 }
 
 
