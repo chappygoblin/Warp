@@ -24,6 +24,11 @@
   let msgErr = $state(false);
   let appearanceOpen = $state(false);
   let generalOpen = $state(false);
+  let fbKind = $state<'bug' | 'feature'>('bug');
+  let fbTitle = $state('');
+  let fbBody = $state('');
+  let fbBusy = $state(false);
+  let fbNote = $state('');
 
   let upd = $state<UpdateStatus | null>(null);
   let updBusy = $state(false);
@@ -187,6 +192,25 @@
     await api.twitchWebClear();
     web = null;
     say('Ad-free session removed.');
+  }
+
+  // Esc belongs to the field while a report is being written, not to the sheet.
+  function keepEscape(e: KeyboardEvent) {
+    if (e.key === 'Escape') e.stopPropagation();
+  }
+
+  // Reviews the report on github.com; nothing is filed from here.
+  async function openIssue() {
+    fbBusy = true;
+    fbNote = '';
+    try {
+      await api.openFeedback(fbKind, fbTitle, fbBody);
+      fbNote = `Opened in your browser as a ${fbKind === 'bug' ? 'Bug' : 'Feature'} — submit it there`;
+    } catch (e) {
+      say(String(e), true);
+    } finally {
+      fbBusy = false;
+    }
   }
 
   function say(text: string, err = false) {
@@ -508,6 +532,59 @@
           </div>
         </div>
         {/if}
+      </section>
+
+      <section>
+        <h3>Feedback</h3>
+        <div class="group">
+          <div class="row">
+            <span class="ico-sm" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L4 21l1.3-4.1A8.5 8.5 0 1 1 21 11.5z" /><path d="M9 11h7M9 15h4" /></svg>
+            </span>
+            <div class="grow">
+              <div class="label">Report a bug or request a feature</div>
+              <div class="sub">Opens a pre-filled issue on github.com/chappygoblin/Warp. Nothing is posted until you submit it there.</div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="label" id="fb-kind-label">Type</div>
+              <div class="sub">{fbKind === 'bug' ? 'Opens a new issue typed Bug' : 'Opens a new issue typed Feature'}</div>
+            </div>
+            <div class="segmented fb-kind" role="radiogroup" aria-labelledby="fb-kind-label" use:glide>
+              <span class="glide-pill" aria-hidden="true"></span>
+              <button role="radio" aria-checked={fbKind === 'bug'} onclick={() => (fbKind = 'bug')}>Bug</button>
+              <button role="radio" aria-checked={fbKind === 'feature'} onclick={() => (fbKind = 'feature')}>Feature</button>
+            </div>
+          </div>
+          <div class="fb-fields">
+            <label class="fb-label" for="fb-title">Title</label>
+            <input
+              id="fb-title"
+              class="fb-input"
+              bind:value={fbTitle}
+              maxlength="120"
+              placeholder={fbKind === 'bug' ? 'Chat pane stops after a raid' : 'Show stream uptime on each tile'}
+              onkeydown={keepEscape}
+            />
+            <label class="fb-label" for="fb-body">Details</label>
+            <textarea
+              id="fb-body"
+              class="fb-input fb-area"
+              bind:value={fbBody}
+              rows="4"
+              maxlength="4000"
+              placeholder={fbKind === 'bug' ? 'What you did and what happened instead' : 'What you are trying to do and what Warp should do'}
+              onkeydown={keepEscape}
+            ></textarea>
+            <div class="fb-actions">
+              <span class="sub" role="status">{fbNote}</span>
+              <button class="btn sm primary" onclick={openIssue} disabled={fbBusy || !fbTitle.trim()}>
+                {fbBusy ? 'Opening…' : 'Open on GitHub'}
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
     {/if}
   </div>
@@ -867,6 +944,57 @@
     border: 1px solid var(--line);
     font: 600 12px var(--font);
     color: var(--dim);
+  }
+  .fb-kind > button {
+    flex: none;
+    height: 34px;
+    padding: 0 18px;
+    font-size: 13px;
+  }
+  .fb-kind > button[aria-checked='true'] {
+    color: var(--text);
+  }
+  .fb-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 16px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .fb-label {
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--dim);
+  }
+  .fb-input {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--well);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .fb-input:focus-visible {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+    outline: none;
+  }
+  .fb-area {
+    min-height: 84px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .fb-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .fb-actions .sub {
+    flex: 1;
+    min-width: 0;
   }
   
 </style>

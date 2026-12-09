@@ -7,7 +7,7 @@ service (Twitch, YouTube, Kick, …). Video is played natively by the app (hls.j
 its own `<video>`, feeding off a locked-down `hls://` proxy) — no embeds, no
 iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 
-## Status: v0.3.2 — all eight build phases shipped
+## Status: v0.3.3 — all eight build phases shipped
 
 | Works now | Notes |
 |---|---|
@@ -19,7 +19,7 @@ iframes, no third-party pages. Spec: `../docs/BUILD_SPEC_V2.md`.
 | Native chat: drawer + per-window | Twitch IRC, YouTube liveChat, Kick (read-only); replies, @mentions, emotes |
 | Optional 7TV emotes | Off by default; loads 7TV sets for the channel when enabled |
 | Twitch channel-point redemptions | Separately linked viewer session, user-initiated only, 3 s undo |
-| Twitch bonus chest | Opt-in auto-claim for every live channel (muted/background too), session count in Settings |
+| Twitch bonus chest | Opt-in auto-claim of chests Twitch offers; Warp reports no watch time, so chests only appear if the account is also watching on twitch.tv. `npm run points:diag` shows why |
 | Ad-free on your subs | One-time twitch.tv sign-in window, captured as part of Connect; Twitch only exempts a real web session |
 | Twitch user card | Click a name in chat: profile, followers, past streams, schedule grid |
 | Stream summary panel | Uptime, viewers, chat/min, top emotes, title/category history, streamer calendar |
@@ -59,10 +59,25 @@ rewards. Anything that fails stays retryable on its own row.
 
 Close the old Electron app first: both use port 47822 for sign-in.
 
+### Bonus-chest probe
+
+Read-only unless you pass `--claim`, and it never prints a token:
+
+```powershell
+npm run points:diag -- <channel-login>           # what Twitch reports right now
+npm run points:diag -- <channel-login> --claim   # claim if one is offered
+```
+
+(The script is `cd src-tauri && cargo run --bin points-diag --`, so the same thing
+from a Cargo shell is `cargo run --bin points-diag -- <channel-login>`.)
+
+It prints the raw `communityPoints` node, the claim id, the balance and a
+verdict, so "0 claimed" can be explained in seconds instead of watched for.
+
 ## Build an installer
 
 ```powershell
-npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.2_x64-setup.exe
+npm run app:build      # -> src-tauri\target\release\bundle\nsis\Warp_0.3.3_x64-setup.exe
 ```
 
 `npm run app:build` deliberately does **not** create updater artifacts, so it

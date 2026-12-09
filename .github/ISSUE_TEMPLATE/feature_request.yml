@@ -1,0 +1,40 @@
+name: Feature request
+description: Something Warp should do
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Prefer Settings → Feedback in Warp? It opens this form already filled in.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task or stream setup that Warp makes awkward today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should Warp do?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in Warp?
+      options:
+        - Playback
+        - Chat
+        - Channel windows
+        - Accounts and sign-in
+        - Channel points and rewards
+        - Settings
+        - Updates
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else?
+      description: Workarounds you use, or how other apps handle it. Remember Warp has no iframes or embeds.
